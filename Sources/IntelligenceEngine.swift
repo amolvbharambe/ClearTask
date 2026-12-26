@@ -146,6 +146,8 @@ struct HealthScoreReport {
     var headline: String = "Checking your Mac..."
     var explanation: String = "Gathering baseline readings before scoring."
     var topDragFactor: String? = nil
+    var dataConfidence: String = "Low"
+    var confidenceNote: String = "Calibrating live readings."
     var components: [HealthComponentScore] = []
 }
 
@@ -163,6 +165,42 @@ struct HealthScoreInput {
     let uptimeSeconds: TimeInterval
     let topAppName: String?
     let previousScore: Int?
+    let diskDataAvailable: Bool
+    let unreadableProcessCount: Int
+
+    init(
+        isCalibrating: Bool,
+        totalCPUPercent: Double,
+        memoryPressureRank: Int,
+        memoryUsedPercent: Double,
+        swapUsedBytes: UInt64,
+        diskFreeBytes: UInt64,
+        thermalRank: Int,
+        hasBattery: Bool,
+        isOnACPower: Bool,
+        batteryPercent: Int,
+        uptimeSeconds: TimeInterval,
+        topAppName: String?,
+        previousScore: Int?,
+        diskDataAvailable: Bool = true,
+        unreadableProcessCount: Int = 0
+    ) {
+        self.isCalibrating = isCalibrating
+        self.totalCPUPercent = totalCPUPercent
+        self.memoryPressureRank = memoryPressureRank
+        self.memoryUsedPercent = memoryUsedPercent
+        self.swapUsedBytes = swapUsedBytes
+        self.diskFreeBytes = diskFreeBytes
+        self.thermalRank = thermalRank
+        self.hasBattery = hasBattery
+        self.isOnACPower = isOnACPower
+        self.batteryPercent = batteryPercent
+        self.uptimeSeconds = uptimeSeconds
+        self.topAppName = topAppName
+        self.previousScore = previousScore
+        self.diskDataAvailable = diskDataAvailable
+        self.unreadableProcessCount = unreadableProcessCount
+    }
 }
 
 struct BaselineComparison {
@@ -323,11 +361,12 @@ enum IntelligenceEngine {
             powerNoteParts.append("AC desktop power")
         }
         let uptimeDays = input.uptimeSeconds / 86400.0
+        // Keep healthy uptime gentle (long uptime alone does not mean broken health)
         if uptimeDays >= 21 {
-            powerScoreDouble -= 28
-            powerNoteParts.append("\(Int(uptimeDays))d uptime")
+            powerScoreDouble -= 8
+            powerNoteParts.append("\(Int(uptimeDays))d uptime (restart hint)")
         } else if uptimeDays >= 14 {
-            powerScoreDouble -= 15
+            powerScoreDouble -= 4
             powerNoteParts.append("\(Int(uptimeDays))d uptime")
         } else {
             powerNoteParts.append("Restarted \(Int(uptimeDays))d ago")
@@ -335,7 +374,7 @@ enum IntelligenceEngine {
         let powerScore = clampScore(powerScoreDouble)
         let powerRank = powerScore < 55 ? 2 : (powerScore < 80 ? 1 : 0)
 
-        let components: [HealthComponentScore] = [
+        var components: [HealthComponentScore] = [
             HealthComponentScore(
                 id: "cpu",
                 label: "Processor",
@@ -353,16 +392,25 @@ enum IntelligenceEngine {
                 statusRank: memRank,
                 detail: input.memoryPressureRank == 2 ? "Red pressure" : (input.memoryPressureRank == 1 ? "Yellow pressure" : "Green pressure"),
                 helpKey: "metric.memory"
-            ),
-            HealthComponentScore(
-                id: "storage",
-                label: "Storage",
-                score: storageScore,
-                weightPercent: 15,
-                statusRank: storageRank,
-                detail: String(format: "%.1f GB free", freeGB),
-                helpKey: "metric.storage"
-            ),
+            )
+        ]
+
+        // Missing storage measurements are excluded instead of silently scoring 100
+        if input.diskDataAvailable {
+            components.append(
+                HealthComponentScore(
+                    id: "storage",
+                    label: "Storage",
+                    score: storageScore,
+                    weightPercent: 15,
+                    statusRank: storageRank,
+                    detail: String(format: "%.1f GB free", freeGB),
+                    helpKey: "metric.storage"
+                )
+            )
+        }
+
+        components.append(
             HealthComponentScore(
                 id: "thermal",
                 label: "Thermal",
@@ -371,7 +419,9 @@ enum IntelligenceEngine {
                 statusRank: input.thermalRank,
                 detail: thermalNote,
                 helpKey: "metric.thermal"
-            ),
+            )
+        )
+        components.append(
             HealthComponentScore(
                 id: "power",
                 label: "Power & Uptime",
@@ -381,13 +431,34 @@ enum IntelligenceEngine {
                 detail: powerNoteParts.joined(separator: " • "),
                 helpKey: "metric.uptime"
             )
-        ]
+        )
 
-        // Weighted total (weights sum exactly to 100)
-        let weighted = components.reduce(0.0) { $0 + (Double($1.score) * Double($1.weightPercent) / 100.0) }
-        let overall = clampScore(weighted)
+        // Renormalize weights cleanly if any metric was unavailable
+        let activeWeight = max(1.0, Double(components.reduce(0) { $0 + $1.weightPercent }))
+        let weightedSum = components.reduce(0.0) { $0 + (Double($1.score) * Double($1.weightPercent)) }
+        let overall = clampScore(weightedSum / activeWeight)
         let rank = overall < 55 ? 2 : (overall < 80 ? 1 : 0)
         let verdict = rank == 2 ? "Heavy" : (rank == 1 ? "Busy" : "Calm")
+
+        // Explicit data-confidence safeguard
+        let confidence: String
+        let confidenceNote: String
+        if !input.diskDataAvailable && input.unreadableProcessCount > 25 {
+            confidence = "Low"
+            confidenceNote = "Storage reading unavailable and \(input.unreadableProcessCount) root/SIP processes restrict deep counters."
+        } else if !input.diskDataAvailable {
+            confidence = "Medium"
+            confidenceNote = "Storage capacity unavailable — excluded from score instead of assuming healthy."
+        } else if input.unreadableProcessCount > 120 {
+            confidence = "Low"
+            confidenceNote = "\(input.unreadableProcessCount) processes restricted detailed counters."
+        } else if input.unreadableProcessCount > 25 {
+            confidence = "Medium"
+            confidenceNote = "All core Mac sensors live; \(input.unreadableProcessCount) root/SIP items restrict deep stats."
+        } else {
+            confidence = "High"
+            confidenceNote = "All core Mac sensors live and measured directly."
+        }
 
         let lowest = components.min(by: { $0.score < $1.score })
         let delta = input.previousScore.map { overall - $0 }
@@ -426,6 +497,8 @@ enum IntelligenceEngine {
             headline: headline,
             explanation: explanation,
             topDragFactor: lowest?.label,
+            dataConfidence: confidence,
+            confidenceNote: confidenceNote,
             components: components
         )
     }

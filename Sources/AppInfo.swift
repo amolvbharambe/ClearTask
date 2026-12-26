@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.1.0"
-    static let buildNumber = 7
+    static let version = "2.2.0"
+    static let buildNumber = 8
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -59,21 +59,30 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.1.0 (Build 7 — All 11 Roadmap Upgrades): Added Worst Moments This Session recorder, Sleep / Overnight Battery Drain Tracker, offline \"What Is This Process?\" lookup, and Before-vs-After JSON Report Compare.",
-        "Added External Drive & Mount Health Card inside Diagnostics → Storage (lists USB/SD/external drives with free space & safe-eject reminder; never auto-ejects).",
-        "Added local Network State Card (NWPathMonitor) inside Live Charts showing Wi-Fi / Ethernet / Offline / Low Data Mode / Hotspot (zero packet reading).",
-        "Added opt-in Local 7-Day Trend Storage inside Settings (OFF by default, 0600 permissions, auto-pruned to 7 days, one-click Delete Saved History).",
-        "Added Safe Restart Checklist + \"Is an App Frozen?\" Rescue Guide inside Explain My Mac (never forces a reboot).",
-        "Updated build.sh to automatically generate SHA256SUMS.txt alongside both arm64 and x86_64 DMGs, plus public repo CI & screenshot capture guide."
+        "Release 2.2.0 (Stability, Safety & Trust): Added live PID + kernel start-time + process-name revalidation immediately before Quit Gently / Force Quit to prevent closing a wrong process if a PID is reused while the dialog is open.",
+        "Added in-app Action Safety Log inside Privacy & Trust Center recording Quit, Force Quit, Blocked (Protected / PID Reused), and Denied (EPERM) outcomes in RAM.",
+        "Upgraded Mac Health Score with explicit Data Confidence (High / Medium / Low), excluded missing/unavailable storage data instead of silently scoring 100, and softened healthy-uptime scoring penalty.",
+        "Updated build.sh to emit a machine-readable release_manifest_v2.2.0_Build8.json alongside SHA256SUMS_v2.2.0_Build8.txt.",
+        "Added PRIVACY_VERIFICATION.md, RELEASE_CHECKLIST.md, TECHNICAL_ARCHITECTURE.md, and the v2.2.0 Master Engineering Enhancement Plan.",
+        "Expanded zero-dependency regression tests covering ProcessSafety TOCTOU checks, audit log capping, missing-data score confidence, and soft uptime penalties."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.2.0",
+            build: 8,
+            date: "2026-12-27",
+            headline: "Stability, Termination Safety, Data Confidence & Release Manifest",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.1.0",
             build: 7,
             date: "2026-12-27",
             headline: "Insights, External Drives, Network State, 7-Day Trends & Safe Restart",
-            changes: recentChanges
+            changes: [
+                "Completed all 11 roadmap upgrades: Worst Moments, Sleep Drain Tracker, Process Lookup, External Drives, NWPathMonitor Network State, JSON Report Compare, opt-in 7-day persistence, Safe Restart Checklist, GitHub Actions CI, SHA-256 checksums, and Screenshots Guide (79/79 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.0.0",

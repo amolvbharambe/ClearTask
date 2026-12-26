@@ -52,6 +52,7 @@ final class SystemMonitor: ObservableObject {
     @Published var sleepEvents: [SleepDrainEvent] = []
     @Published var externalDrives: [ExternalDriveInfo] = []
     @Published var savedTrendBytes: UInt64 = 0
+    @Published var actionAuditLog: [ActionAuditEntry] = []
 
     private let maxHistoryCount = 60
     private let sampleQueue = DispatchQueue(label: "com.amolvbharambe.cleartask.monitor", qos: .utility)
@@ -436,7 +437,9 @@ final class SystemMonitor: ObservableObject {
                     batteryPercent: snap.batteryPercent,
                     uptimeSeconds: snap.uptimeSeconds,
                     topAppName: topApp?.displayName,
-                    previousScore: self.lastHealthScore
+                    previousScore: self.lastHealthScore,
+                    diskDataAvailable: snap.diskTotalBytes > 0,
+                    unreadableProcessCount: snap.unreadableProcessCount
                 )
             )
             if !isCalibratingTick {
@@ -910,7 +913,9 @@ final class SystemMonitor: ObservableObject {
                     isOwnedByRoot: uid == 0,
                     isRegularGUIApp: isRegularGUI,
                     plainExplanation: explanation,
-                    elapsedSeconds: elapsed
+                    elapsedSeconds: elapsed,
+                    startTimeSec: bsdInfo.pbi_start_tvsec,
+                    startTimeUSec: bsdInfo.pbi_start_tvusec
                 )
             )
         }
@@ -979,7 +984,10 @@ final class SystemMonitor: ObservableObject {
                     isOwnedByRoot: anyRoot,
                     isRegularGUIApp: anyGUI,
                     plainExplanation: explanation,
-                    isGrouped: group.count > 1
+                    isGrouped: group.count > 1,
+                    primaryStartSec: primary.startTimeSec,
+                    primaryStartUSec: primary.startTimeUSec,
+                    primaryRawName: primary.name
                 )
             )
         }
@@ -1370,66 +1378,113 @@ final class SystemMonitor: ObservableObject {
         return list.sorted { $0.level > $1.level }
     }
 
-    // MARK: - Safe Actions
+    // MARK: - Safe Actions (with live TOCTOU PID-reuse revalidation & local audit log)
 
-    func quitGently(pid: Int32, displayName: String, isProtected: Bool) -> ProcessActionResult {
-        if isProtected {
-            return .needsAdminOrProtected(
-                "\(displayName) is a protected macOS system service. ClearTask blocked quitting it to keep your Mac stable."
-            )
+    private func readLiveIdentity(pid: Int32) -> (sec: UInt64, usec: UInt64, rawName: String)? {
+        var bsdInfo = proc_bsdinfo()
+        let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdSize) == bsdSize else {
+            return nil
         }
-        if let app = NSRunningApplication(processIdentifier: pid) {
-            if app.terminate() {
-                startVerification(appName: displayName, actionLabel: "Quit Gently")
-                setBanner("Asked \(displayName) to quit gently — watching for 90s to verify improvement.", isWarning: false)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
-                return .success("Sent gentle Quit request to \(displayName).")
+        let longName = Self.cTupleToString(bsdInfo.pbi_name)
+        let shortName = Self.cTupleToString(bsdInfo.pbi_comm)
+        return (bsdInfo.pbi_start_tvsec, bsdInfo.pbi_start_tvusec, longName.isEmpty ? shortName : longName)
+    }
+
+    private func recordAudit(action: String, target: TerminationTarget, result: String, detail: String) {
+        let entry = ActionAuditEntry(
+            timestamp: Date(),
+            actionLabel: action,
+            targetName: target.displayName,
+            pid: target.pid,
+            resultLabel: result,
+            detail: detail
+        )
+        actionAuditLog = ProcessSafety.appendAudit(existing: actionAuditLog, entry: entry)
+    }
+
+    func executeTermination(target: TerminationTarget) -> ProcessActionResult {
+        let actionLabel = target.isForce ? "Force Quit" : "Quit Gently"
+        let live = readLiveIdentity(pid: target.pid)
+        let check = ProcessSafety.validateBeforeTermination(
+            target: target,
+            liveStartSec: live?.sec,
+            liveStartUSec: live?.usec,
+            liveRawName: live?.rawName
+        )
+
+        switch check {
+        case .blockedProtected(let msg):
+            recordAudit(action: actionLabel, target: target, result: "Blocked (Protected)", detail: msg)
+            return .needsAdminOrProtected(msg)
+        case .blockedProcessGone(let msg):
+            recordAudit(action: actionLabel, target: target, result: "Skipped (Already Closed)", detail: msg)
+            return .failure(msg)
+        case .blockedPIDReused(let msg):
+            recordAudit(action: actionLabel, target: target, result: "Blocked (PID Reused)", detail: msg)
+            return .needsAdminOrProtected(msg)
+        case .blockedNameMismatch(let msg):
+            recordAudit(action: actionLabel, target: target, result: "Blocked (Name Changed)", detail: msg)
+            return .needsAdminOrProtected(msg)
+        case .safeToProceed:
+            break
+        }
+
+        if target.isForce {
+            if let app = NSRunningApplication(processIdentifier: target.pid), app.forceTerminate() {
+                startVerification(appName: target.displayName, actionLabel: actionLabel)
+                recordAudit(action: actionLabel, target: target, result: "Sent", detail: "forceTerminate() accepted after PID revalidation.")
+                setBanner("Force-quit \(target.displayName) — watching for 90s to verify if performance improved.", isWarning: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
+                return .success("Force-quit \(target.displayName).")
             }
-        }
-        if kill(pid, SIGTERM) == 0 {
-            startVerification(appName: displayName, actionLabel: "Quit Gently")
-            setBanner("Sent a polite stop request (SIGTERM) to \(displayName) — watching for 90s.", isWarning: false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
-            return .success("Sent polite stop request to \(displayName).")
+            if kill(target.pid, SIGKILL) == 0 {
+                startVerification(appName: target.displayName, actionLabel: actionLabel)
+                recordAudit(action: actionLabel, target: target, result: "Sent", detail: "SIGKILL sent after PID revalidation.")
+                setBanner("Force-quit \(target.displayName) — watching for 90s to verify if performance improved.", isWarning: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
+                return .success("Force-quit \(target.displayName).")
+            } else {
+                let err = errno
+                if err == EPERM {
+                    let msg = "macOS blocked Force Quit for \(target.displayName). Standard apps cannot stop root or SIP-protected processes."
+                    recordAudit(action: actionLabel, target: target, result: "Denied (EPERM)", detail: msg)
+                    return .needsAdminOrProtected(msg)
+                }
+                let msg = "Could not force-quit \(target.displayName) (error \(err)). It may have already closed."
+                recordAudit(action: actionLabel, target: target, result: "Failed", detail: msg)
+                return .failure(msg)
+            }
         } else {
-            let err = errno
-            if err == EPERM {
-                return .needsAdminOrProtected(
-                    "macOS blocked quitting \(displayName) because it belongs to another user or admin (root)."
-                )
+            if let app = NSRunningApplication(processIdentifier: target.pid), app.terminate() {
+                startVerification(appName: target.displayName, actionLabel: actionLabel)
+                recordAudit(action: actionLabel, target: target, result: "Sent", detail: "terminate() accepted after PID revalidation.")
+                setBanner("Asked \(target.displayName) to quit gently — watching for 90s to verify improvement.", isWarning: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
+                return .success("Sent gentle Quit request to \(target.displayName).")
             }
-            return .failure("Could not quit \(displayName) (error \(err)). It may have already closed.")
+            if kill(target.pid, SIGTERM) == 0 {
+                startVerification(appName: target.displayName, actionLabel: actionLabel)
+                recordAudit(action: actionLabel, target: target, result: "Sent", detail: "SIGTERM sent after PID revalidation.")
+                setBanner("Sent a polite stop request (SIGTERM) to \(target.displayName) — watching for 90s.", isWarning: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
+                return .success("Sent polite stop request to \(target.displayName).")
+            } else {
+                let err = errno
+                if err == EPERM {
+                    let msg = "macOS blocked quitting \(target.displayName) because it belongs to another user or admin (root)."
+                    recordAudit(action: actionLabel, target: target, result: "Denied (EPERM)", detail: msg)
+                    return .needsAdminOrProtected(msg)
+                }
+                let msg = "Could not quit \(target.displayName) (error \(err)). It may have already closed."
+                recordAudit(action: actionLabel, target: target, result: "Failed", detail: msg)
+                return .failure(msg)
+            }
         }
     }
 
-    func forceQuit(pid: Int32, displayName: String, isProtected: Bool) -> ProcessActionResult {
-        if isProtected {
-            return .needsAdminOrProtected(
-                "\(displayName) is required by macOS. Even with admin access, System Integrity Protection guards core services."
-            )
-        }
-        if let app = NSRunningApplication(processIdentifier: pid) {
-            if app.forceTerminate() {
-                startVerification(appName: displayName, actionLabel: "Force Quit")
-                setBanner("Force-quit \(displayName) — watching for 90s to verify if performance improved.", isWarning: true)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
-                return .success("Force-quit \(displayName).")
-            }
-        }
-        if kill(pid, SIGKILL) == 0 {
-            startVerification(appName: displayName, actionLabel: "Force Quit")
-            setBanner("Force-quit \(displayName) — watching for 90s to verify if performance improved.", isWarning: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
-            return .success("Force-quit \(displayName).")
-        } else {
-            let err = errno
-            if err == EPERM {
-                return .needsAdminOrProtected(
-                    "macOS blocked Force Quit for \(displayName). Standard apps cannot stop root or SIP-protected processes."
-                )
-            }
-            return .failure("Could not force-quit \(displayName) (error \(err)). It may have already closed.")
-        }
+    func clearAuditLog() {
+        actionAuditLog.removeAll()
     }
 
     func openApp(bundleURL: URL?, pid: Int32) {

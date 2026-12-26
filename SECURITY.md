@@ -25,4 +25,4 @@ ClearTask is an independent, offline open-source project maintained on a best-ef
 - **Standard-user only:** ClearTask does not require `sudo`/root privileges, privileged helpers, or Full Disk Access.
 - **No automatic destructive actions:** No auto-cleaning, auto-killing, or editing of startup `.plist` files.
 - **Report privacy redaction:** Exported `HTML`/`TXT`/`JSON` diagnostic reports mask usernames and home folder paths by default and escape HTML output.
-- **Supported versions:** Only the latest release (`v2.1.x`) receives security fixes.
+- **Supported versions:** Only the latest release (`v2.2.x`) receives security fixes.

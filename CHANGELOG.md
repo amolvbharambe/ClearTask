@@ -1,5 +1,12 @@
 # Changelog
 
+## `v2.2.0 (Build 8)` — 2026-12-27
+- **Termination Safety (`ProcessSafety.swift`):** Revalidates live `PID`, kernel start time (`pbi_start_tvsec`/`usec`), and process name immediately before `Quit Gently` / `Force Quit` to eliminate the PID-reuse race window while a confirmation dialog is open.
+- **Action Safety Log:** Records Quit Gently, Force Quit, Blocked (Protected / PID Reused / Name Changed), and Denied (`EPERM`) outcomes inside Privacy & Trust Center (bounded 50-entry RAM log).
+- **Health Score Data Confidence:** Explicit `High / Medium / Low` confidence badge, excludes missing storage totals (renormalizing weights instead of silently scoring `100`), flags restricted process counts, and softens healthy-uptime penalties.
+- **Release Manifest & QA Docs:** `build.sh` generates `release_manifest_v2.2.0_Build8.json`; added `docs/PRIVACY_VERIFICATION.md`, `docs/RELEASE_CHECKLIST.md`, and `docs/TECHNICAL_ARCHITECTURE.md`; updated GitHub Actions CI to upload manifest.
+- Regression tests expanded to **91 tests** (all 79 existing tests preserved).
+
 ## `v2.1.0 (Build 7)` — 2026-12-27
 - Completed all 11 roadmap upgrades:
   - **Worst Moments This Session** recorder (60s deduplication, top 5 dips).

@@ -140,6 +140,8 @@ struct ProcessEntry: Identifiable, Hashable {
     let isRegularGUIApp: Bool
     let plainExplanation: String
     let elapsedSeconds: TimeInterval
+    let startTimeSec: UInt64
+    let startTimeUSec: UInt64
 
     var totalDiskBytesPerSec: Double {
         diskReadBytesPerSec + diskWriteBytesPerSec
@@ -177,6 +179,9 @@ struct GroupedAppEntry: Identifiable {
     let isRegularGUIApp: Bool
     let plainExplanation: String
     let isGrouped: Bool
+    let primaryStartSec: UInt64
+    let primaryStartUSec: UInt64
+    let primaryRawName: String
 
     var helperCount: Int {
         max(0, processes.count - 1)

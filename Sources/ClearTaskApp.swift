@@ -22,7 +22,7 @@ struct PendingQuitRequest: Identifiable {
 }
 
 enum ActiveMainAlert: Identifiable {
-    case quit(PendingQuitRequest)
+    case quit(TerminationTarget)
     case feedback(title: String, message: String)
 
     var id: String {
@@ -432,9 +432,9 @@ struct MainRootView: View {
                 } else if req.isForce {
                     return Alert(
                         title: Text("Force Quit \(req.displayName)?"),
-                        message: Text("This stops \(req.displayName) immediately with zero warning. ANY unsaved work in this app will be lost and cannot be undone.\n\nOnly use Force Quit if the app is completely frozen."),
+                        message: Text("This stops \(req.displayName) immediately with zero warning. ANY unsaved work in this app will be lost and cannot be undone.\n\nClearTask re-verifies PID \(req.pid) and its start time right before stopping so a reused PID is never hit.\n\nOnly use Force Quit if the app is completely frozen."),
                         primaryButton: .destructive(Text("Force Quit Now")) {
-                            let res = monitor.forceQuit(pid: req.pid, displayName: req.displayName, isProtected: req.isProtected)
+                            let res = monitor.executeTermination(target: req)
                             handleActionResult(res)
                         },
                         secondaryButton: .cancel()
@@ -442,9 +442,9 @@ struct MainRootView: View {
                 } else {
                     return Alert(
                         title: Text("Quit \(req.displayName) Gently?"),
-                        message: Text("ClearTask will politely ask \(req.displayName) to close (just like Cmd + Q), giving it a chance to save open files.\n\nYou can reopen it anytime from Dock or Spotlight."),
+                        message: Text("ClearTask will re-verify PID \(req.pid) and politely ask \(req.displayName) to close (just like Cmd + Q), giving it a chance to save open files.\n\nYou can reopen it anytime from Dock or Spotlight."),
                         primaryButton: .default(Text("Quit Gently")) {
-                            let res = monitor.quitGently(pid: req.pid, displayName: req.displayName, isProtected: req.isProtected)
+                            let res = monitor.executeTermination(target: req)
                             handleActionResult(res)
                         },
                         secondaryButton: .cancel()
@@ -497,7 +497,17 @@ struct MainRootView: View {
     }
 
     private func requestQuit(pid: Int32, name: String, isProtected: Bool, isForce: Bool) {
-        activeAlert = .quit(PendingQuitRequest(pid: pid, displayName: name, isProtected: isProtected, isForce: isForce))
+        let match = monitor.processes.first(where: { $0.pid == pid })
+        let target = TerminationTarget(
+            pid: pid,
+            expectedStartSec: match?.startTimeSec ?? 0,
+            expectedStartUSec: match?.startTimeUSec ?? 0,
+            expectedRawName: match?.name ?? "",
+            displayName: name,
+            isProtected: isProtected || (match?.isProtectedSystem ?? false),
+            isForce: isForce
+        )
+        activeAlert = .quit(target)
     }
 
     private func handleActionResult(_ result: ProcessActionResult) {

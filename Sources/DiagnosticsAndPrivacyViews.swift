@@ -770,6 +770,53 @@ struct PrivacyTrustView: View {
                 }
 
                 ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            SectionHeaderRow(
+                                "Action Safety Log (This Session)",
+                                subtitle: "Records Quit Gently, Force Quit, Blocked (Protected / PID Reused), and Denied (EPERM) events.",
+                                helpKey: "safety.action_log",
+                                palette: palette
+                            )
+                            Button("Clear Log") {
+                                monitor.clearAuditLog()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(monitor.actionAuditLog.isEmpty)
+                        }
+
+                        if monitor.actionAuditLog.isEmpty {
+                            Text("No Quit or Force Quit actions attempted yet in this session.")
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            ForEach(monitor.actionAuditLog) { item in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: item.resultLabel.hasPrefix("Blocked") ? "shield.lefthalf.filled" : (item.resultLabel == "Sent" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"))
+                                        .foregroundColor(item.resultLabel == "Sent" ? .green : .orange)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(item.actionLabel): \(item.targetName) (PID \(item.pid)) — \(item.resultLabel)")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(palette.primaryText)
+                                        Text(item.detail)
+                                            .font(.caption2)
+                                            .foregroundColor(palette.secondaryText)
+                                    }
+                                    Spacer()
+                                    Text(item.timestamp, style: .time)
+                                        .font(.caption2)
+                                        .foregroundColor(palette.secondaryText)
+                                }
+                                if item.id != monitor.actionAuditLog.last?.id {
+                                    Divider().opacity(0.4)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ClearCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeaderRow(
                             "Verify Offline Operation Yourself",

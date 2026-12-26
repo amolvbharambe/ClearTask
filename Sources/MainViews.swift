@@ -135,6 +135,16 @@ struct OverviewView: View {
                                     .help("\(comp.label) (\(comp.weightPercent)% weight): \(comp.detail)")
                                 }
                                 Spacer()
+                                if !snap.isCalibrating {
+                                    HStack(spacing: 4) {
+                                        Text("Confidence: \(monitor.healthScoreReport.dataConfidence)")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(monitor.healthScoreReport.dataConfidence == "High" ? .green : .orange)
+                                        HelpButton(topicID: "explain.data_confidence", size: 11)
+                                    }
+                                    .help(monitor.healthScoreReport.confidenceNote)
+                                }
                             }
                         }
                     }

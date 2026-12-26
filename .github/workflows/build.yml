@@ -30,16 +30,22 @@ jobs:
       - name: Build Apple Silicon (arm64) and Intel (x86_64) packages
         run: bash build.sh
 
-      - name: Verify outputs and SHA-256 checksums
+      - name: Verify outputs, SHA-256 checksums, and Release Manifest
         run: |
           ls -lh dist/
           cat dist/SHA256SUMS_v*.txt
+          cat dist/release_manifest_v*.json
 
-      - name: Upload DMG artifacts
+      - name: Upload DMG, checksum, and manifest artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ClearTask-macOS-DMGs
           path: |
             dist/*.dmg
             dist/SHA256SUMS_v*.txt
+            dist/release_manifest_v*.json
           retention-days: 14
+
+  # Optional note: `macos-latest` on GitHub runs Apple Silicon (arm64) and cross-compiles
+  # x86_64 cleanly. If an Intel macOS runner becomes enabled for your repo (e.g., macos-15-intel),
+  # add a second job running `bash Tests/run_tests.sh` natively on x86_64.

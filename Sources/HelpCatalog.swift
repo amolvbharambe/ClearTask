@@ -757,6 +757,30 @@ enum HelpCatalog {
                 why: "Restarting once every 1–2 weeks clears tired helpers safely without losing unsaved work.",
                 how: "Check off each app once saved, then restart normally via Apple menu → Restart.",
                 extra: "ClearTask NEVER forces a restart or closes your apps automatically."
+            ),
+            HelpTopic(
+                "safety.pid_revalidate",
+                title: "PID & Start-Time Revalidation Guard",
+                what: "Double-checks the exact Process ID, kernel start timestamp, and process name RIGHT BEFORE sending Quit or Force Quit.",
+                why: "If an app closes while the confirmation dialog is open and macOS reuses its PID for a different app, ClearTask refuses to touch the new app.",
+                how: "Runs automatically on every Quit Gently and Force Quit confirmation — zero setup required.",
+                extra: "Any blocked attempt is explained clearly and logged inside Privacy & Trust → Action Safety Log."
+            ),
+            HelpTopic(
+                "safety.action_log",
+                title: "Local Action Safety Log",
+                what: "In-memory record of Quit Gently, Force Quit, Blocked (Protected / PID Reused), and Denied (EPERM) events during this session.",
+                why: "Gives transparent proof of what ClearTask did — and what safety rules stopped.",
+                how: "Review timestamps and outcomes inside Privacy & Trust Center.",
+                extra: "Stored only in RAM while ClearTask is open; cleared automatically on quit."
+            ),
+            HelpTopic(
+                "explain.data_confidence",
+                title: "Health Score Data Confidence",
+                what: "Rates how complete the live readings behind the 0–100 Health Score are: High, Medium, or Low.",
+                why: "Prevents missing or restricted measurements from silently turning into fake 100/100 healthy scores.",
+                how: "Missing metrics (such as unreadable storage totals) are excluded rather than assumed healthy, and restricted root/SIP counts lower confidence honestly.",
+                extra: "Normal busy workloads are not treated as broken just because CPU rises briefly."
             )
         ]
 

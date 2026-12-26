@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.1.0 (Build 7) Full Regression Tests...")
+        print("Running ClearTask v2.2.0 (Build 8) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -498,6 +498,105 @@ do {
     }
     let capped = TrendPersistence.prune(many, now: now)
     expectEqual("Trend storage caps at 1008 entries", capped.count == 1008, true)
+}
+
+// 18. ProcessSafety: live TOCTOU PID-reuse revalidation & audit log cap
+do {
+    let target = TerminationTarget(pid: 4242, expectedStartSec: 1_700_000_000, expectedStartUSec: 55, expectedRawName: "TextEdit", displayName: "TextEdit", isProtected: false, isForce: true)
+
+    let valid = ProcessSafety.validateBeforeTermination(target: target, liveStartSec: 1_700_000_000, liveStartUSec: 55, liveRawName: "TextEdit")
+    expectEqual("Matching PID, start time, and name allowed", valid == .safeToProceed, true)
+
+    let reused = ProcessSafety.validateBeforeTermination(target: target, liveStartSec: 1_700_000_999, liveStartUSec: 0, liveRawName: "TextEdit")
+    if case .blockedPIDReused = reused { expectEqual("Reused PID blocked safely", true, true) } else { expectEqual("Reused PID blocked safely", false, true) }
+
+    let mismatch = ProcessSafety.validateBeforeTermination(target: target, liveStartSec: 1_700_000_000, liveStartUSec: 55, liveRawName: "OtherApp")
+    if case .blockedNameMismatch = mismatch { expectEqual("Renamed/mismatched process blocked safely", true, true) } else { expectEqual("Renamed/mismatched process blocked safely", false, true) }
+
+    let gone = ProcessSafety.validateBeforeTermination(target: target, liveStartSec: nil, liveStartUSec: nil, liveRawName: nil)
+    if case .blockedProcessGone = gone { expectEqual("Already-closed process skipped safely", true, true) } else { expectEqual("Already-closed process skipped safely", false, true) }
+
+    let protTarget = TerminationTarget(pid: 1, expectedStartSec: 100, expectedStartUSec: 0, expectedRawName: "launchd", displayName: "launchd", isProtected: true, isForce: true)
+    let protCheck = ProcessSafety.validateBeforeTermination(target: protTarget, liveStartSec: 100, liveStartUSec: 0, liveRawName: "launchd")
+    if case .blockedProtected = protCheck { expectEqual("Protected system process blocked", true, true) } else { expectEqual("Protected system process blocked", false, true) }
+
+    var log: [ActionAuditEntry] = []
+    for i in 0..<60 {
+        log = ProcessSafety.appendAudit(
+            existing: log,
+            entry: ActionAuditEntry(timestamp: Date(), actionLabel: "Quit Gently", targetName: "App\(i)", pid: Int32(100 + i), resultLabel: "Sent", detail: "ok")
+        )
+    }
+    expectEqual("Action audit log caps at 50 entries", log.count == 50, true)
+    expectEqual("Action audit log keeps newest entry first", log.first?.targetName == "App59", true)
+}
+
+// 19. HealthScore data-confidence & missing-data renormalization safeguards
+do {
+    let missingStorage = IntelligenceEngine.computeHealthScore(
+        input: HealthScoreInput(
+            isCalibrating: false,
+            totalCPUPercent: 10,
+            memoryPressureRank: 0,
+            memoryUsedPercent: 45,
+            swapUsedBytes: 0,
+            diskFreeBytes: 0,
+            thermalRank: 0,
+            hasBattery: false,
+            isOnACPower: true,
+            batteryPercent: 100,
+            uptimeSeconds: 86400,
+            topAppName: "Finder",
+            previousScore: nil,
+            diskDataAvailable: false,
+            unreadableProcessCount: 0
+        )
+    )
+    expectEqual("Missing storage excluded from components", !missingStorage.components.contains { $0.id == "storage" }, true)
+    expectEqual("Missing storage lowers confidence to Medium", missingStorage.dataConfidence == "Medium", true)
+
+    let restrictedMany = IntelligenceEngine.computeHealthScore(
+        input: HealthScoreInput(
+            isCalibrating: false,
+            totalCPUPercent: 15,
+            memoryPressureRank: 0,
+            memoryUsedPercent: 50,
+            swapUsedBytes: 0,
+            diskFreeBytes: 100_000_000_000,
+            thermalRank: 0,
+            hasBattery: false,
+            isOnACPower: true,
+            batteryPercent: 100,
+            uptimeSeconds: 30 * 86400,
+            topAppName: nil,
+            previousScore: nil,
+            diskDataAvailable: true,
+            unreadableProcessCount: 40
+        )
+    )
+    expectEqual("Restricted processes lower confidence to Medium", restrictedMany.dataConfidence == "Medium", true)
+    expectEqual("Healthy 30d uptime stays Calm (>= 85)", restrictedMany.overallScore >= 85, true)
+
+    let lowConfidence = IntelligenceEngine.computeHealthScore(
+        input: HealthScoreInput(
+            isCalibrating: false,
+            totalCPUPercent: 15,
+            memoryPressureRank: 0,
+            memoryUsedPercent: 50,
+            swapUsedBytes: 0,
+            diskFreeBytes: 0,
+            thermalRank: 0,
+            hasBattery: false,
+            isOnACPower: true,
+            batteryPercent: 100,
+            uptimeSeconds: 86400,
+            topAppName: nil,
+            previousScore: nil,
+            diskDataAvailable: false,
+            unreadableProcessCount: 50
+        )
+    )
+    expectEqual("Missing storage + restricted lowers confidence to Low", lowConfidence.dataConfidence == "Low", true)
 }
 
         print("")

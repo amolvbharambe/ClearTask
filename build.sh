@@ -278,6 +278,56 @@ if [[ "$MAKE_DMG" -eq 1 ]] && command -v shasum >/dev/null 2>&1; then
     fi
 fi
 
+# Generate machine-readable Release Manifest JSON
+if command -v python3 >/dev/null 2>&1; then
+    MANIFEST_OUT="$DIST_DIR/release_manifest_v${VERSION}_Build${BUILD_NUM}.json"
+    python3 - "$MANIFEST_OUT" "$APP_NAME" "$VERSION" "$BUILD_NUM" "$DIST_DIR" "$ARCH_MODE" <<'PYEOF'
+import hashlib, json, os, sys
+from datetime import datetime, timezone
+
+out_path, app_name, version, build_num, dist_dir, arch_mode = sys.argv[1:7]
+prefix = f"{app_name}_v{version}_Build{build_num}_macOS_"
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+artifacts = []
+if os.path.isdir(dist_dir):
+    for name in sorted(os.listdir(dist_dir)):
+        if name.startswith(prefix) and name.endswith(".dmg"):
+            full = os.path.join(dist_dir, name)
+            artifacts.append({
+                "filename": name,
+                "bytes": os.path.getsize(full),
+                "sha256": sha256_file(full)
+            })
+
+archs = ["arm64", "x86_64"] if arch_mode == "both" else [arch_mode]
+manifest = {
+    "schemaVersion": 1,
+    "appName": app_name,
+    "version": version,
+    "build": int(build_num),
+    "generatedAtUTC": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "minimumMacOS": "13.0",
+    "architectures": archs,
+    "codeSigning": "ad-hoc",
+    "notarized": False,
+    "offlineOnly": True,
+    "testCommand": "bash Tests/run_tests.sh",
+    "artifacts": artifacts
+}
+
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2)
+PYEOF
+    echo "  ✓ Generated: $MANIFEST_OUT"
+fi
+
 echo ""
 echo "Done! Outputs saved in: $DIST_DIR"
 ls -lh "$DIST_DIR"
