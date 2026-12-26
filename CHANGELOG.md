@@ -1,5 +1,11 @@
 # Changelog
 
+## `v2.3.0 (Build 9)` — 2026-12-27
+- **Correlation-Aware Root Causes:** Correlates CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps; requires sustained duration or multi-signal correlation for High confidence.
+- **Richer App Behavior Profiles:** Tracks Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch.
+- **Calm Baseline Notices:** When an app uses more RAM than its recent baseline while Memory Pressure remains Green, explains calmly that no immediate action is necessary.
+- Regression tests expanded to **99 tests** (all 91 existing tests preserved).
+
 ## `v2.2.0 (Build 8)` — 2026-12-27
 - **Termination Safety (`ProcessSafety.swift`):** Revalidates live `PID`, kernel start time (`pbi_start_tvsec`/`usec`), and process name immediately before `Quit Gently` / `Force Quit` to eliminate the PID-reuse race window while a confirmation dialog is open.
 - **Action Safety Log:** Records Quit Gently, Force Quit, Blocked (Protected / PID Reused / Name Changed), and Denied (`EPERM`) outcomes inside Privacy & Trust Center (bounded 50-entry RAM log).

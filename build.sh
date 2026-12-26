@@ -249,7 +249,7 @@ build_arch() {
             -srcfolder "$dmg_stage" \
             -ov \
             -format UDZO \
-            "$dmg_out" >/dev/null
+            "$dmg_out" </dev/null >/dev/null
         echo "  ✓ Packaged DMG: $dmg_out"
     fi
 }

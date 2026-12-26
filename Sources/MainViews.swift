@@ -971,8 +971,11 @@ struct AppProfileButton: View {
                 if let p = profile {
                     statRow("Samples seen", "\(p.sampleCount)")
                     statRow("Avg / Peak CPU", String(format: "%.1f%% / %.1f%%", p.averageCPUPercent, p.peakCPUPercent))
+                    statRow("Avg / Peak Disk", "\(ByteFormatter.formatRate(p.averageDiskBytesPerSec)) / \(ByteFormatter.formatRate(p.peakDiskBytesPerSec))")
                     statRow("Avg Memory", ByteFormatter.formatBytes(p.averageMemoryBytes, mode: unitMode))
                     statRow("Peak Memory", ByteFormatter.formatBytes(p.peakMemoryBytes, mode: unitMode))
+                    statRow("Avg Wake-ups", String(format: "%.1f /sec", p.averageWakeupsPerSec))
+                    statRow("Runtime", DurationFormatter.format(p.runtimeSeconds))
                     statRow("Helpers now", "\(p.latestHelperCount)")
                     statRow("Avg Energy (Est.)", String(format: "%.1f", p.averageEnergyScore))
                     if let reason = p.unusualReason, p.isUnusualNow {
@@ -982,6 +985,14 @@ struct AppProfileButton: View {
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.purple.opacity(0.12))
+                            .cornerRadius(7)
+                    } else if let calmNote = p.calmNotice {
+                        Text(calmNote)
+                            .font(.caption)
+                            .foregroundColor(.green)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.green.opacity(0.12))
                             .cornerRadius(7)
                     } else {
                         Text("Behaving normally compared with its own recent history.")
@@ -1169,8 +1180,25 @@ struct AdvisorView: View {
                                     Text(cause.durationLabel)
                                         .font(.caption2)
                                         .foregroundColor(palette.secondaryText)
+                                    Text(cause.observedAt, style: .time)
+                                        .font(.caption2)
+                                        .foregroundColor(palette.secondaryText.opacity(0.85))
                                     Spacer()
                                     HelpButton(topicID: cause.helpKey, size: 14)
+                                }
+                                if !cause.matchedSignals.isEmpty {
+                                    HStack(spacing: 6) {
+                                        ForEach(cause.matchedSignals, id: \.self) { sig in
+                                            Text(sig)
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Color.accentColor.opacity(0.14))
+                                                .foregroundColor(.accentColor)
+                                                .cornerRadius(5)
+                                        }
+                                        Spacer()
+                                    }
                                 }
                                 Text(cause.evidence)
                                     .font(.system(size: 11, design: .monospaced))

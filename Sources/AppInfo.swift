@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.2.0"
-    static let buildNumber = 8
+    static let version = "2.3.0"
+    static let buildNumber = 9
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -59,21 +59,29 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.2.0 (Stability, Safety & Trust): Added live PID + kernel start-time + process-name revalidation immediately before Quit Gently / Force Quit to prevent closing a wrong process if a PID is reused while the dialog is open.",
-        "Added in-app Action Safety Log inside Privacy & Trust Center recording Quit, Force Quit, Blocked (Protected / PID Reused), and Denied (EPERM) outcomes in RAM.",
-        "Upgraded Mac Health Score with explicit Data Confidence (High / Medium / Low), excluded missing/unavailable storage data instead of silently scoring 100, and softened healthy-uptime scoring penalty.",
-        "Updated build.sh to emit a machine-readable release_manifest_v2.2.0_Build8.json alongside SHA256SUMS_v2.2.0_Build8.txt.",
-        "Added PRIVACY_VERIFICATION.md, RELEASE_CHECKLIST.md, TECHNICAL_ARCHITECTURE.md, and the v2.2.0 Master Engineering Enhancement Plan.",
-        "Expanded zero-dependency regression tests covering ProcessSafety TOCTOU checks, audit log capping, missing-data score confidence, and soft uptime penalties."
+        "Release 2.3.0 (Correlation-Aware Intelligence & Richer App Profiles): Root Cause findings now correlate CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps.",
+        "Confidence scoring now requires sustained duration or correlated multi-signal evidence (and lowers honestly when sampling is short or many root/SIP processes are restricted).",
+        "Richer App Behavior Profiles add Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch.",
+        "Calm baseline notices: when an app uses more memory than its baseline while Memory Pressure stays Green, ClearTask explains calmly that no immediate action is necessary instead of alarming the user.",
+        "Expanded zero-dependency regression tests preserving all 91 existing tests."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.3.0",
+            build: 9,
+            date: "2026-12-27",
+            headline: "Correlation-Aware Root Causes & Richer App Profiles",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.2.0",
             build: 8,
             date: "2026-12-27",
             headline: "Stability, Termination Safety, Data Confidence & Release Manifest",
-            changes: recentChanges
+            changes: [
+                "Live PID + start-time + name revalidation before Quit/Force Quit, local Action Safety Log, Health Score Data Confidence, release manifest JSON, and QA/privacy docs (91/91 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.1.0",

@@ -238,6 +238,13 @@ struct AppBehaviorProfile: Identifiable {
     var latestHelperCount: Int
     var isUnusualNow: Bool
     var unusualReason: String?
+    // Release 2.3.0 richer profile intelligence
+    var averageDiskBytesPerSec: Double = 0
+    var peakDiskBytesPerSec: Double = 0
+    var averageWakeupsPerSec: Double = 0
+    var runtimeSeconds: TimeInterval = 0
+    var sustainedHighMemorySamples: Int = 0
+    var calmNotice: String? = nil
 }
 
 struct VerificationSnapshotData {
@@ -281,6 +288,8 @@ struct RootCauseAssessment: Identifiable {
     let relatedPID: Int32?
     let isProtected: Bool
     let helpKey: String
+    var matchedSignals: [String] = []
+    var observedAt: Date = Date()
 }
 
 enum IntelligenceEngine {
@@ -605,7 +614,10 @@ enum IntelligenceEngine {
         energyScore: Double,
         helperCount: Int,
         memoryPressureRank: Int,
-        now: Date
+        now: Date,
+        diskBytesPerSec: Double = 0,
+        wakeupsPerSec: Double = 0,
+        runtimeSeconds: TimeInterval = 0
     ) -> AppBehaviorProfile {
         guard var profile = existing else {
             return AppBehaviorProfile(
@@ -624,23 +636,36 @@ enum IntelligenceEngine {
                 latestMemoryBytes: memoryBytes,
                 latestHelperCount: helperCount,
                 isUnusualNow: false,
-                unusualReason: nil
+                unusualReason: nil,
+                averageDiskBytesPerSec: diskBytesPerSec,
+                peakDiskBytesPerSec: diskBytesPerSec,
+                averageWakeupsPerSec: wakeupsPerSec,
+                runtimeSeconds: runtimeSeconds,
+                sustainedHighMemorySamples: memoryPressureRank >= 1 ? 1 : 0,
+                calmNotice: nil
             )
         }
 
         let prevAvgCPU = profile.averageCPUPercent
         let prevAvgMem = profile.averageMemoryBytes
-        let n = Double(profile.sampleCount)
+        let weight = min(Double(profile.sampleCount), 40.0)
         let newCount = profile.sampleCount + 1
 
         profile.displayName = displayName
         profile.sampleCount = newCount
-        profile.averageCPUPercent = ((prevAvgCPU * min(n, 40.0)) + cpuPercent) / (min(n, 40.0) + 1.0)
+        profile.averageCPUPercent = ((prevAvgCPU * weight) + cpuPercent) / (weight + 1.0)
         profile.peakCPUPercent = max(profile.peakCPUPercent, cpuPercent)
-        profile.averageMemoryBytes = UInt64(((Double(prevAvgMem) * min(n, 40.0)) + Double(memoryBytes)) / (min(n, 40.0) + 1.0))
+        profile.averageMemoryBytes = UInt64(((Double(prevAvgMem) * weight) + Double(memoryBytes)) / (weight + 1.0))
         profile.peakMemoryBytes = max(profile.peakMemoryBytes, memoryBytes)
-        profile.averageEnergyScore = ((profile.averageEnergyScore * min(n, 40.0)) + energyScore) / (min(n, 40.0) + 1.0)
+        profile.averageEnergyScore = ((profile.averageEnergyScore * weight) + energyScore) / (weight + 1.0)
+        profile.averageDiskBytesPerSec = ((profile.averageDiskBytesPerSec * weight) + diskBytesPerSec) / (weight + 1.0)
+        profile.peakDiskBytesPerSec = max(profile.peakDiskBytesPerSec, diskBytesPerSec)
+        profile.averageWakeupsPerSec = ((profile.averageWakeupsPerSec * weight) + wakeupsPerSec) / (weight + 1.0)
+        profile.runtimeSeconds = max(profile.runtimeSeconds, runtimeSeconds)
         profile.sustainedHighCPUSamples = cpuPercent >= 45 ? profile.sustainedHighCPUSamples + 1 : 0
+        profile.sustainedHighMemorySamples = memoryPressureRank >= 1 && memoryBytes > prevAvgMem &+ 150_000_000
+            ? profile.sustainedHighMemorySamples + 1
+            : 0
         profile.lastSeen = now
         profile.latestCPUPercent = cpuPercent
         profile.latestMemoryBytes = memoryBytes
@@ -649,21 +674,71 @@ enum IntelligenceEngine {
         // Flag unusual only compared against the app's own history (never raw high RAM under green pressure!)
         var unusual = false
         var reason: String? = nil
+        var calmNotice: String? = nil
         if profile.sampleCount >= 6 {
+            let memGrewSharply = Double(memoryBytes) >= Double(prevAvgMem) * 1.35 &&
+                memoryBytes > prevAvgMem &+ 300_000_000
+
             if cpuPercent >= 45 && cpuPercent >= (prevAvgCPU + 30) && cpuPercent >= max(1.0, prevAvgCPU * 2.0) {
                 unusual = true
                 reason = String(format: "CPU %.0f%% is far above its usual %.0f%% average", cpuPercent, prevAvgCPU)
-            } else if memoryPressureRank >= 1 &&
-                        Double(memoryBytes) >= Double(prevAvgMem) * 1.35 &&
-                        memoryBytes > prevAvgMem &+ 300_000_000 {
+            } else if memGrewSharply && memoryPressureRank >= 1 {
                 unusual = true
                 let addMB = Double(memoryBytes - prevAvgMem) / 1_048_576.0
                 reason = String(format: "Memory grew +%.0f MB above its usual average while pressure is tight", addMB)
+            } else if memGrewSharply && memoryPressureRank == 0 {
+                // Honest calm explanation: high vs baseline, yet Green pressure => NO action needed!
+                let addMB = Double(memoryBytes - prevAvgMem) / 1_048_576.0
+                calmNotice = String(format: "%@ is using +%.0f MB more memory than its recent baseline. However, Memory Pressure remains Green — no immediate action is necessary.", displayName, addMB)
             }
         }
         profile.isUnusualNow = unusual
         profile.unusualReason = reason
+        profile.calmNotice = calmNotice
         return profile
+    }
+
+    /// Correlates CPU, Memory Pressure, Disk I/O, and Thermal state per app so ClearTask
+    /// only assigns High confidence when multiple signals or sustained duration agree.
+    static func correlateSignals(
+        appName: String,
+        cpuPercent: Double,
+        diskBytesPerSec: Double,
+        memoryPressureRank: Int,
+        thermalRank: Int,
+        sustainedHighCPUSamples: Int,
+        profileSampleCount: Int,
+        unreadableProcessCount: Int
+    ) -> (signals: [String], confidence: String, isSustained: Bool) {
+        var signals: [String] = []
+        let isSustained = sustainedHighCPUSamples >= 6
+
+        if cpuPercent >= 45 {
+            signals.append(isSustained ? "Sustained CPU" : "CPU Spike")
+        }
+        if diskBytesPerSec >= 15_000_000 {
+            signals.append("High Disk I/O")
+        }
+        if memoryPressureRank >= 1 {
+            signals.append(memoryPressureRank == 2 ? "Red Pressure" : "Yellow Pressure")
+        }
+        if thermalRank >= 1 {
+            signals.append(thermalRank == 2 ? "Thermal Hot" : "Thermal Warm")
+        }
+
+        let restricted = unreadableProcessCount > 40
+        let confidence: String
+        if profileSampleCount < 4 {
+            confidence = "Low"
+        } else if (signals.count >= 2 && isSustained && !restricted) || (signals.count >= 3 && !restricted) {
+            confidence = "High"
+        } else if signals.count >= 2 || isSustained {
+            confidence = "Medium"
+        } else {
+            confidence = "Low"
+        }
+
+        return (signals, confidence, isSustained)
     }
 
     static func evaluateVerification(

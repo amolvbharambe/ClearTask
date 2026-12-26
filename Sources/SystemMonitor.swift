@@ -402,6 +402,8 @@ final class SystemMonitor: ObservableObject {
                 var activeKeys = Set<String>()
                 for g in grouped {
                     activeKeys.insert(g.id)
+                    let totalWakeups = g.processes.reduce(0.0) { $0 + $1.wakeupsPerSec }
+                    let maxRuntime = g.processes.map { $0.elapsedSeconds }.max() ?? 0
                     let updated = IntelligenceEngine.updateAppProfile(
                         existing: self.appProfileMap[g.id],
                         groupKey: g.id,
@@ -411,7 +413,10 @@ final class SystemMonitor: ObservableObject {
                         energyScore: g.totalEnergyScore,
                         helperCount: g.helperCount,
                         memoryPressureRank: pressureRank,
-                        now: now
+                        now: now,
+                        diskBytesPerSec: g.totalDiskBytesPerSec,
+                        wakeupsPerSec: totalWakeups,
+                        runtimeSeconds: maxRuntime
                     )
                     self.appProfileMap[g.id] = updated
                 }
@@ -1096,13 +1101,22 @@ final class SystemMonitor: ObservableObject {
             ]
         }
 
-        // 1. Sustained or unusual CPU culprit
+        // 1. Sustained or correlated CPU culprit
         if let topCPU = grouped.max(by: { $0.totalCPUPercent < $1.totalCPUPercent }), topCPU.totalCPUPercent >= 35 {
             let prof = profiles[topCPU.id]
             let sustained = prof?.sustainedHighCPUSamples ?? 0
             let isKernel = topCPU.displayName.lowercased().contains("kernel_task")
-            let severity = (snapshot.totalCPUPercent >= 80 || topCPU.totalCPUPercent >= 150 || sustained >= 10) ? 2 : 1
-            let confidence = sustained >= 6 ? "High" : (sustained >= 2 ? "Medium" : "Low")
+            let corr = IntelligenceEngine.correlateSignals(
+                appName: topCPU.displayName,
+                cpuPercent: topCPU.totalCPUPercent,
+                diskBytesPerSec: topCPU.totalDiskBytesPerSec,
+                memoryPressureRank: Self.rank(for: snapshot.memoryPressure),
+                thermalRank: Self.rank(for: snapshot.thermalLevel),
+                sustainedHighCPUSamples: sustained,
+                profileSampleCount: prof?.sampleCount ?? 1,
+                unreadableProcessCount: snapshot.unreadableProcessCount
+            )
+            let severity = (snapshot.totalCPUPercent >= 80 || topCPU.totalCPUPercent >= 150 || (corr.isSustained && corr.signals.count >= 2)) ? 2 : 1
             let duration = sustained >= 30 ? "Sustained (1m+)" : (sustained >= 6 ? "Ongoing (15s+)" : "Brief spike")
             let avgText = prof.map { String(format: "%.0f%% avg", $0.averageCPUPercent) } ?? "first seen"
             let helperNote = topCPU.helperCount > 0 ? " (including \(topCPU.helperCount) helpers)" : ""
@@ -1111,7 +1125,7 @@ final class SystemMonitor: ObservableObject {
                 ? "Leave kernel_task alone — check Mac vents, unplug hot hubs, or close heavy apps."
                 : (topCPU.isProtectedSystem
                     ? "Core macOS service (e.g., Spotlight/backup). Usually finishes on its own."
-                    : (sustained >= 6
+                    : (corr.isSustained
                         ? "If you aren't actively using \(topCPU.displayName), try Quit Gently and watch Before-and-After Verification."
                         : "Looks brief so far — wait ~30s before closing anything."))
 
@@ -1119,15 +1133,17 @@ final class SystemMonitor: ObservableObject {
                 RootCauseAssessment(
                     title: "Processor Power: \(topCPU.displayName)\(helperNote)",
                     severityRank: severity,
-                    confidence: confidence,
+                    confidence: corr.confidence,
                     durationLabel: duration,
-                    evidence: String(format: "Now %.0f%% CPU • %@ • %d sample(s) recorded", topCPU.totalCPUPercent, avgText, prof?.sampleCount ?? 1),
+                    evidence: String(format: "Now %.0f%% CPU • %@ • Disk %@ • %d sample(s)", topCPU.totalCPUPercent, avgText, ByteFormatter.formatRate(topCPU.totalDiskBytesPerSec), prof?.sampleCount ?? 1),
                     explanation: topCPU.plainExplanation,
                     suggestion: suggestion,
                     relatedAppName: topCPU.displayName,
                     relatedPID: topCPU.primaryPID,
                     isProtected: topCPU.isProtectedSystem,
-                    helpKey: "explain.root_cause"
+                    helpKey: "explain.correlation",
+                    matchedSignals: corr.signals,
+                    observedAt: snapshot.timestamp
                 )
             )
         }

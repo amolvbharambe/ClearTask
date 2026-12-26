@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.2.0 (Build 8) Full Regression Tests...")
+        print("Running ClearTask v2.3.0 (Build 9) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -597,6 +597,73 @@ do {
         )
     )
     expectEqual("Missing storage + restricted lowers confidence to Low", lowConfidence.dataConfidence == "Low", true)
+}
+
+// 20. Release 2.3.0: Correlation-aware root causes & richer app profiles
+do {
+    let now = Date(timeIntervalSince1970: 1_900_000_000)
+    var prof: AppBehaviorProfile? = nil
+    for i in 0..<8 {
+        prof = IntelligenceEngine.updateAppProfile(
+            existing: prof,
+            groupKey: "bundle:/Applications/Safari.app",
+            displayName: "Safari",
+            cpuPercent: 5.0,
+            memoryBytes: 800_000_000,
+            energyScore: 6.0,
+            helperCount: 4,
+            memoryPressureRank: 0,
+            now: now.addingTimeInterval(Double(i * 2)),
+            diskBytesPerSec: 100_000,
+            wakeupsPerSec: 12.0,
+            runtimeSeconds: 3600
+        )
+    }
+    expectApprox("Profile tracks average wake-ups", prof?.averageWakeupsPerSec ?? 0, 12.0, tolerance: 0.5)
+    expectEqual("Profile records runtime since launch", (prof?.runtimeSeconds ?? 0) >= 3600, true)
+
+    let grewCalm = IntelligenceEngine.updateAppProfile(
+        existing: prof,
+        groupKey: "bundle:/Applications/Safari.app",
+        displayName: "Safari",
+        cpuPercent: 6.0,
+        memoryBytes: 1_500_000_000, // +700 MB vs baseline, yet Green pressure
+        energyScore: 8.0,
+        helperCount: 5,
+        memoryPressureRank: 0,
+        now: now.addingTimeInterval(20),
+        diskBytesPerSec: 25_000_000,
+        wakeupsPerSec: 18.0,
+        runtimeSeconds: 3620
+    )
+    expectEqual("Memory growth under green pressure NOT flagged unusual", !grewCalm.isUnusualNow, true)
+    expectEqual("Calm baseline notice populated under green pressure", grewCalm.calmNotice?.contains("Green") == true, true)
+    expectApprox("Peak disk tracks spike (25 MB/s)", grewCalm.peakDiskBytesPerSec, 25_000_000.0)
+
+    let multi = IntelligenceEngine.correlateSignals(
+        appName: "Exporter",
+        cpuPercent: 85,
+        diskBytesPerSec: 40_000_000,
+        memoryPressureRank: 1,
+        thermalRank: 1,
+        sustainedHighCPUSamples: 10,
+        profileSampleCount: 15,
+        unreadableProcessCount: 5
+    )
+    expectEqual("Correlated multi-signal sustained strain => High confidence", multi.confidence == "High", true)
+    expectEqual("Collects 4 matched signals", multi.signals.count == 4, true)
+
+    let limited = IntelligenceEngine.correlateSignals(
+        appName: "Exporter",
+        cpuPercent: 85,
+        diskBytesPerSec: 40_000_000,
+        memoryPressureRank: 1,
+        thermalRank: 1,
+        sustainedHighCPUSamples: 10,
+        profileSampleCount: 2,
+        unreadableProcessCount: 5
+    )
+    expectEqual("Short profile window (<4 samples) => Low confidence", limited.confidence == "Low", true)
 }
 
         print("")

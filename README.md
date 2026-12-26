@@ -13,7 +13,9 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.2.0 Build 8`)
+## Key Features (`v2.3.0 Build 9`)
+- **Correlation-Aware Root Causes:** Correlates CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps.
+- **Richer App Profiles & Calm Notices:** Adds Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch — plus calm *"no immediate action necessary"* notes when memory grows while Pressure stays Green.
 - **PID & Start-Time Revalidation Guard:** Re-verifies exact PID, kernel start timestamp, and process name right before `Quit Gently` / `Force Quit` so a reused PID is never hit, logged inside **Privacy & Trust → Action Safety Log**.
 - **Health Score Data Confidence (`High / Medium / Low`):** Excludes unavailable metrics instead of silently scoring `100`, softens healthy-uptime penalties, and flags restricted `root`/SIP visibility honestly.
 - **"Explain My Mac" Health Score (`0–100`):** Weighted, transparent score across Processor (`30%`), Memory Pressure (`30%`), Free Storage (`15%`), Thermal State (`15%`), and Power/Uptime (`10%`) — plus *why* the score changed.
@@ -58,7 +60,7 @@ See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-review
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 91 zero-dependency regression tests
+# 1. Run all 99 zero-dependency regression tests
 bash Tests/run_tests.sh
 
 # 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS + release manifest
@@ -66,7 +68,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.2.0_Build8_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.3.0_Build9_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

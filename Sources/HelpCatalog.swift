@@ -781,6 +781,14 @@ enum HelpCatalog {
                 why: "Prevents missing or restricted measurements from silently turning into fake 100/100 healthy scores.",
                 how: "Missing metrics (such as unreadable storage totals) are excluded rather than assumed healthy, and restricted root/SIP counts lower confidence honestly.",
                 extra: "Normal busy workloads are not treated as broken just because CPU rises briefly."
+            ),
+            HelpTopic(
+                "explain.correlation",
+                title: "Correlated Signals & Evidence Timestamp",
+                what: "Shows which live signals point to the same app together (e.g., Sustained CPU + High Disk I/O + Thermal Warm) and the exact time observed.",
+                why: "Stops ClearTask from blaming a random app based on one isolated spike.",
+                how: "Findings with multiple matching signals over sustained readings earn High confidence; short or limited-visibility readings stay Medium or Low.",
+                extra: "Apps growing in memory while Memory Pressure remains Green trigger a calm info notice instead of a warning."
             )
         ]
 

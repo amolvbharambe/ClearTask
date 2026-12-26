@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-build:
     name: Test & Build (arm64 + x86_64)
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 12
 
     steps:
       - name: Checkout repository
@@ -24,10 +29,10 @@ jobs:
           sw_vers
           swiftc --version
 
-      - name: Run zero-dependency regression tests
+      - name: Run zero-dependency regression tests (99 tests)
         run: bash Tests/run_tests.sh
 
-      - name: Build Apple Silicon (arm64) and Intel (x86_64) packages
+      - name: Build Apple Silicon (arm64) and Intel (x86_64) packages & DMGs
         run: bash build.sh
 
       - name: Verify outputs, SHA-256 checksums, and Release Manifest
@@ -46,6 +51,5 @@ jobs:
             dist/release_manifest_v*.json
           retention-days: 14
 
-  # Optional note: `macos-latest` on GitHub runs Apple Silicon (arm64) and cross-compiles
-  # x86_64 cleanly. If an Intel macOS runner becomes enabled for your repo (e.g., macos-15-intel),
-  # add a second job running `bash Tests/run_tests.sh` natively on x86_64.
+  # Note: `macos-15` runs Apple Silicon (arm64) and cross-compiles x86_64 cleanly.
+  # Add a second job on an Intel macOS runner if enabled for your repository.
