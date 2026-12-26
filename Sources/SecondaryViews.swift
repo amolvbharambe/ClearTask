@@ -4,6 +4,7 @@ import SwiftUI
 struct ChartsView: View {
     @ObservedObject var monitor: SystemMonitor
     @ObservedObject var settings: AppSettings
+    @ObservedObject var networkState: NetworkStateMonitor
     let palette: ThemePalette
     @State private var selectedRange: HistoryRange = .live2m
 
@@ -42,6 +43,45 @@ struct ChartsView: View {
                         }
                         .buttonStyle(.bordered)
                         HelpButton(topicID: "action.clear_history", size: 14)
+                    }
+                }
+
+                // Local Network Path Status Card (zero packet reading)
+                ClearCard(palette: palette, padding: 12) {
+                    HStack(spacing: 12) {
+                        Image(systemName: networkState.state.isConnected ? "wifi" : "wifi.slash")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(networkState.state.isConnected ? (networkState.state.isConstrained || networkState.state.isExpensive ? .orange : .green) : .red)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 8) {
+                                Text("Network State: \(networkState.state.statusLabel) (\(networkState.state.interfaceLabel))")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(palette.primaryText)
+                                if networkState.state.isConstrained {
+                                    Text("Low Data Mode")
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Color.orange.opacity(0.16))
+                                        .foregroundColor(.orange)
+                                        .cornerRadius(4)
+                                }
+                                if networkState.state.isExpensive {
+                                    Text("Hotspot / Metered")
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Color.orange.opacity(0.16))
+                                        .foregroundColor(.orange)
+                                        .cornerRadius(4)
+                                }
+                                HelpButton(topicID: "charts.network_state", size: 12)
+                            }
+                            Text(networkState.state.plainExplanation)
+                                .font(.caption)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        Spacer()
                     }
                 }
 

@@ -194,6 +194,26 @@ struct SettingsView: View {
                             Spacer()
                         }
 
+                        HStack {
+                            Toggle("Save 7-Day Trends Locally (off by default, 10-min buckets, 0600 file)", isOn: $settings.persist7DayTrends)
+                                .onChange(of: settings.persist7DayTrends) { enabled in
+                                    if enabled { monitor.loadPersistedTrends() }
+                                }
+                            HelpButton(topicID: "setting.persist_trends", size: 13)
+                            Spacer()
+                            if monitor.savedTrendBytes > 0 {
+                                Text(ByteFormatter.formatBytes(monitor.savedTrendBytes, mode: .auto))
+                                    .font(.caption2)
+                                    .foregroundColor(palette.secondaryText)
+                                Button("Delete Saved History") {
+                                    monitor.deleteSavedTrends()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+                                .controlSize(.small)
+                            }
+                        }
+
                         Divider().opacity(0.5)
 
                         HStack(spacing: 10) {

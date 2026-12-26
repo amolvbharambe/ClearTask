@@ -85,6 +85,18 @@ final class MultiRangeHistoryBuffer {
         firstRecordedAt = nil
     }
 
+    func preloadHour24(_ points: [TimelinePoint]) {
+        guard !points.isEmpty else { return }
+        hour24 = Array(points.suffix(HistoryRange.hour24.maxSamples))
+        if let first = hour24.first {
+            if let existing = firstRecordedAt {
+                firstRecordedAt = min(existing, first.timestamp)
+            } else {
+                firstRecordedAt = first.timestamp
+            }
+        }
+    }
+
     func recordingElapsedSeconds(now: Date = Date()) -> TimeInterval {
         guard let start = firstRecordedAt else { return 0 }
         return max(0, now.timeIntervalSince(start))

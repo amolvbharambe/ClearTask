@@ -39,6 +39,7 @@ struct ClearTaskApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var alertManager = AlertManager()
     @StateObject private var monitor = SystemMonitor()
+    @StateObject private var networkState = NetworkStateMonitor()
     private let menuBarController = MenuBarController()
 
     var body: some Scene {
@@ -47,6 +48,7 @@ struct ClearTaskApp: App {
                 monitor: monitor,
                 settings: settings,
                 alertManager: alertManager,
+                networkState: networkState,
                 menuBarController: menuBarController
             )
             .preferredColorScheme(settings.theme.preferredColorScheme)
@@ -125,6 +127,7 @@ struct MainRootView: View {
     @ObservedObject var monitor: SystemMonitor
     @ObservedObject var settings: AppSettings
     @ObservedObject var alertManager: AlertManager
+    @ObservedObject var networkState: NetworkStateMonitor
     let menuBarController: MenuBarController
     @Environment(\.colorScheme) private var systemScheme
 
@@ -361,6 +364,7 @@ struct MainRootView: View {
                         ChartsView(
                             monitor: monitor,
                             settings: settings,
+                            networkState: networkState,
                             palette: palette
                         )
                     case .startup:

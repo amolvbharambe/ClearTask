@@ -393,6 +393,9 @@ final class AppSettings: ObservableObject {
             }
         }
     }
+    @Published var persist7DayTrends: Bool {
+        didSet { defaults.set(persist7DayTrends, forKey: Keys.persist7DayTrends) }
+    }
 
     private enum Keys {
         static let refreshInterval = "ct.refreshInterval"
@@ -417,6 +420,7 @@ final class AppSettings: ObservableObject {
         static let dailyReminderMinute = "ct.dailyReminderMinute"
         static let largerTextMode = "ct.largerTextMode"
         static let dashboardLayout = "ct.dashboardLayout"
+        static let persist7DayTrends = "ct.persist7DayTrends"
     }
 
     init() {
@@ -450,6 +454,7 @@ final class AppSettings: ObservableObject {
         self.dailyReminderDate = Self.makeTime(hour: drH, minute: drM)
         self.largerTextMode = defaults.object(forKey: Keys.largerTextMode) as? Bool ?? false
         self.dashboardLayout = DashboardLayout.decode(from: defaults.data(forKey: Keys.dashboardLayout))
+        self.persist7DayTrends = defaults.object(forKey: Keys.persist7DayTrends) as? Bool ?? false
     }
 
     static func makeTime(hour: Int, minute: Int) -> Date {
@@ -481,6 +486,7 @@ final class AppSettings: ObservableObject {
         dailyReminderDate = Self.makeTime(hour: 10, minute: 0)
         largerTextMode = false
         dashboardLayout = .defaultLayout
+        persist7DayTrends = false
     }
 
     func isCurrentlyInQuietHours(now: Date = Date()) -> Bool {

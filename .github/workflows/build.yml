@@ -30,11 +30,10 @@ jobs:
       - name: Build Apple Silicon (arm64) and Intel (x86_64) packages
         run: bash build.sh
 
-      - name: Verify outputs and generate SHA-256 checksums
+      - name: Verify outputs and SHA-256 checksums
         run: |
           ls -lh dist/
-          shasum -a 256 dist/*.dmg > dist/SHA256SUMS.txt
-          cat dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS_v*.txt
 
       - name: Upload DMG artifacts
         uses: actions/upload-artifact@v4
@@ -42,5 +41,5 @@ jobs:
           name: ClearTask-macOS-DMGs
           path: |
             dist/*.dmg
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS_v*.txt
           retention-days: 14

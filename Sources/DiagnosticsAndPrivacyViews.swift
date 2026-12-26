@@ -361,6 +361,55 @@ struct DiagnosticsHubView: View {
 
     @ViewBuilder
     private var storageSection: some View {
+        // External Drives & Mounted Volumes (instant read-only check)
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionHeaderRow(
+                        "External Drives & Mounted Volumes",
+                        subtitle: "USB drives, SD cards, external SSDs & mounted DMGs — read-only, never auto-ejects.",
+                        helpKey: "diag.external_drives",
+                        palette: palette
+                    )
+                    Button("Refresh Drives") {
+                        monitor.refreshExternalDrives()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if monitor.externalDrives.isEmpty {
+                    Text("No external or removable drives mounted right now.")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    ForEach(monitor.externalDrives) { drive in
+                        HStack(spacing: 10) {
+                            Image(systemName: "externaldrive.fill")
+                                .foregroundColor(drive.isVeryLow ? .red : (drive.isLow ? .orange : .green))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(drive.name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(palette.primaryText)
+                                Text("\(ByteFormatter.formatDiskGB(drive.freeBytes)) free of \(ByteFormatter.formatDiskGB(drive.totalBytes)) (\(String(format: "%.0f%%", drive.freePercent)) free)")
+                                    .font(.caption)
+                                    .foregroundColor(drive.isLow ? .orange : palette.secondaryText)
+                            }
+                            Spacer()
+                            Button("Show in Finder") {
+                                monitor.revealInFinder(path: drive.path, bundleURL: nil)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        if drive.id != monitor.externalDrives.last?.id {
+                            Divider().opacity(0.4)
+                        }
+                    }
+                }
+            }
+        }
+
         ClearCard(palette: palette) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -703,7 +752,7 @@ struct PrivacyTrustView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeaderRow("Where Data Is Stored & Permissions", helpKey: "about.permissions", palette: palette)
                         bullet("Preferences: standard local macOS UserDefaults (\(AppInfo.bundleIdentifier)).")
-                        bullet("Charts & App Profiles: temporary RAM only (cleared immediately on Quit or Clear History).")
+                        bullet("Charts & App Profiles: temporary RAM only (unless you opt in to Local 7-Day Trend Storage in Settings, saved as 0600 file at ~/Library/Application Support/ClearTask/trends_7d.json).")
                         bullet("Exported Reports: saved strictly where you choose via the macOS Save dialog (redacted by default).")
                         HStack {
                             Text("Notification Permission: \(alertManager.permissionLabel)")

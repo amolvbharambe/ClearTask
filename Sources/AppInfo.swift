@@ -5,7 +5,7 @@ enum AppInfo {
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
     static let version = "2.1.0"
-    static let buildNumber = 6
+    static let buildNumber = 7
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -59,19 +59,20 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.1.0 (Insights & Everyday Polish): Added \"Worst Moments Today\" session stress recorder (captures top 5 Health Score dips with 60s deduplication) inside Explain My Mac and Overview.",
-        "Added Sleep / Overnight Battery Drain Tracker listening to macOS sleep/wake events (no sudo required) inside Diagnostics → Battery.",
-        "Added \"What Is This Process?\" quick lookup box inside Tips & Tricks to decode cryptic Activity Monitor names even when not running.",
-        "Added Before-vs-After JSON Report Compare sub-tab inside Diagnostics to diff any two saved ClearTask reports side by side.",
-        "Added InsightsEngine unit tests covering stress-moment deduplication, sleep drain math, JSON parsing, and report diffs."
+        "Release 2.1.0 (Build 7 — All 11 Roadmap Upgrades): Added Worst Moments This Session recorder, Sleep / Overnight Battery Drain Tracker, offline \"What Is This Process?\" lookup, and Before-vs-After JSON Report Compare.",
+        "Added External Drive & Mount Health Card inside Diagnostics → Storage (lists USB/SD/external drives with free space & safe-eject reminder; never auto-ejects).",
+        "Added local Network State Card (NWPathMonitor) inside Live Charts showing Wi-Fi / Ethernet / Offline / Low Data Mode / Hotspot (zero packet reading).",
+        "Added opt-in Local 7-Day Trend Storage inside Settings (OFF by default, 0600 permissions, auto-pruned to 7 days, one-click Delete Saved History).",
+        "Added Safe Restart Checklist + \"Is an App Frozen?\" Rescue Guide inside Explain My Mac (never forces a reboot).",
+        "Updated build.sh to automatically generate SHA256SUMS.txt alongside both arm64 and x86_64 DMGs, plus public repo CI & screenshot capture guide."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
         ChangelogRelease(
             version: "2.1.0",
-            build: 6,
+            build: 7,
             date: "2026-12-27",
-            headline: "Worst Moments, Sleep Drain Tracker, Process Lookup & Report Compare",
+            headline: "Insights, External Drives, Network State, 7-Day Trends & Safe Restart",
             changes: recentChanges
         ),
         ChangelogRelease(

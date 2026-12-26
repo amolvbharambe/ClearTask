@@ -725,6 +725,38 @@ enum HelpCatalog {
                 why: "Great for checking whether removing startup apps, closing tabs, or a macOS update actually helped.",
                 how: "Export JSON reports from Diagnostics → Export Report, then pick Earlier (A) and Later (B) here.",
                 extra: "Files are read strictly locally; nothing is uploaded anywhere."
+            ),
+            HelpTopic(
+                "diag.external_drives",
+                title: "External Drives & Mounted Volumes",
+                what: "Lists USB drives, SD cards, external SSDs, and mounted disk images with free space warnings.",
+                why: "Full external drives can slow backups or cause Time Machine failures.",
+                how: "Click Refresh Drives anytime after plugging in a drive. Click Show in Finder to inspect or eject safely.",
+                extra: "Read-only — ClearTask never auto-ejects or modifies files on any drive."
+            ),
+            HelpTopic(
+                "charts.network_state",
+                title: "Network Connection State",
+                what: "Shows whether your Mac is on Wi-Fi, Ethernet, Hotspot, Offline, or Low Data Mode.",
+                why: "Explains slow cloud syncs or delayed macOS updates without blaming your apps.",
+                how: "Uses Apple's local NWPathMonitor API automatically.",
+                extra: "Reads path status flags only — never inspects websites, URLs, IP traffic, or personal data."
+            ),
+            HelpTopic(
+                "setting.persist_trends",
+                title: "Opt-In Local 7-Day Trend Storage",
+                what: "Saves downsampled 10-minute CPU/Memory/Swap snapshots locally so your 24-hour chart survives quitting or restarting.",
+                why: "Helps spot slow leaks that build up across several days.",
+                how: "OFF by default. Toggle ON to save to ~/Library/Application Support/ClearTask/trends_7d.json. Click Delete Saved History anytime.",
+                extra: "Auto-pruned to 7 days (~<200 KB), saved with owner-only 0600 permissions, zero cloud sync."
+            ),
+            HelpTopic(
+                "explain.safe_restart",
+                title: "Safe Restart Checklist & Frozen App Rescue",
+                what: "A calm checklist of open apps to save before restarting, plus plain-English steps for frozen apps (Wait 60s → Quit Gently → Cmd+Option+Esc).",
+                why: "Restarting once every 1–2 weeks clears tired helpers safely without losing unsaved work.",
+                how: "Check off each app once saved, then restart normally via Apple menu → Restart.",
+                extra: "ClearTask NEVER forces a restart or closes your apps automatically."
             )
         ]
 

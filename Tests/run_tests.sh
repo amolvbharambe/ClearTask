@@ -14,6 +14,7 @@ swiftc -swift-version 5 \
     "$PROJECT_DIR/Sources/DiagnosticsEngine.swift" \
     "$PROJECT_DIR/Sources/DashboardConfig.swift" \
     "$PROJECT_DIR/Sources/InsightsEngine.swift" \
+    "$PROJECT_DIR/Sources/TrendPersistence.swift" \
     "$PROJECT_DIR/Tests/run_tests.swift" \
     -o "$TMP_BIN"
 

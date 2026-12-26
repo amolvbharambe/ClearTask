@@ -1241,6 +1241,12 @@ struct AdvisorView: View {
                     }
                 }
 
+                // Safe Restart Checklist & "Is an App Frozen?" Rescue Guide
+                SafeRestartCard(
+                    monitor: monitor,
+                    palette: palette
+                )
+
                 // 6-Question Plain-English Summary
                 ClearCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1292,6 +1298,89 @@ struct AdvisorView: View {
                 .font(.caption)
                 .foregroundColor(palette.primaryText)
             Spacer()
+        }
+    }
+}
+
+struct SafeRestartCard: View {
+    @ObservedObject var monitor: SystemMonitor
+    let palette: ThemePalette
+    @State private var checkedApps: Set<String> = []
+    @State private var showFrozenTips = false
+
+    private var openUserApps: [GroupedAppEntry] {
+        monitor.groupedApps.filter {
+            $0.category == .apps &&
+            $0.isRegularGUIApp &&
+            !$0.isProtectedSystem &&
+            $0.displayName != AppInfo.appName
+        }
+    }
+
+    var body: some View {
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionHeaderRow(
+                        "Safe Restart Checklist & Frozen App Rescue",
+                        subtitle: monitor.snapshot.uptimeSeconds > 14 * 86400
+                            ? "Your Mac hasn't restarted in \(Int(monitor.snapshot.uptimeSeconds / 86400)) days — saving work and restarting can help."
+                            : "Uptime: \(DurationFormatter.format(monitor.snapshot.uptimeSeconds)). ClearTask never forces a restart.",
+                        helpKey: "explain.safe_restart",
+                        palette: palette
+                    )
+                    Button(showFrozenTips ? "Hide Frozen Guide" : "Is an App Frozen?") {
+                        showFrozenTips.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if !openUserApps.isEmpty {
+                    Text("Check off open apps once your work is saved:")
+                        .font(.caption)
+                        .foregroundColor(palette.secondaryText)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                        ForEach(openUserApps.prefix(8)) { app in
+                            let isChecked = checkedApps.contains(app.id)
+                            Toggle(
+                                app.displayName,
+                                isOn: Binding(
+                                    get: { isChecked },
+                                    set: { val in
+                                        if val { checkedApps.insert(app.id) }
+                                        else { checkedApps.remove(app.id) }
+                                    }
+                                )
+                            )
+                            .toggleStyle(.checkbox)
+                            .font(.caption)
+                        }
+                    }
+                }
+
+                Text("When ready, click the Apple menu () in the top-left corner → Restart... (never unplug or hold the power button unless completely unresponsive).")
+                    .font(.caption)
+                    .foregroundColor(palette.secondaryText)
+
+                if showFrozenTips {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("If an app is frozen (spinning beachball):")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(palette.primaryText)
+                        Text("1. Wait 60 seconds — big saves or exports often unfreeze on their own.")
+                            .font(.caption).foregroundColor(palette.secondaryText)
+                        Text("2. Try Quit Gently inside ClearTask → Apps & Tasks (lets the app save first).")
+                            .font(.caption).foregroundColor(palette.secondaryText)
+                        Text("3. Still frozen? Press Cmd + Option + Esc (Apple's Force Quit dialog) or use Force in ClearTask.")
+                            .font(.caption).foregroundColor(.red)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.cardSubtle)
+                    .cornerRadius(8)
+                }
+            }
         }
     }
 }

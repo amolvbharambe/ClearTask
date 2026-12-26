@@ -50,6 +50,8 @@ final class SystemMonitor: ObservableObject {
     @Published var verificationEvaluation: VerificationEvaluation? = nil
     @Published var worstMoments: [StressMoment] = []
     @Published var sleepEvents: [SleepDrainEvent] = []
+    @Published var externalDrives: [ExternalDriveInfo] = []
+    @Published var savedTrendBytes: UInt64 = 0
 
     private let maxHistoryCount = 60
     private let sampleQueue = DispatchQueue(label: "com.amolvbharambe.cleartask.monitor", qos: .utility)
@@ -59,6 +61,7 @@ final class SystemMonitor: ObservableObject {
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var sleepStartState: (date: Date, batteryPercent: Int, wasOnAC: Bool)?
+    private var lastTrendSaveDate: Date = .distantPast
 
     // Previous counters & intelligence rolling state accessed only on sampleQueue
     private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -141,9 +144,55 @@ final class SystemMonitor: ObservableObject {
     func attach(settings: AppSettings, alertManager: AlertManager) {
         self.settings = settings
         self.alertManager = alertManager
+        if settings.persist7DayTrends {
+            loadPersistedTrends()
+        }
+        refreshExternalDrives()
         restartTimer()
         refreshNow()
         refreshStartupItems()
+    }
+
+    func refreshExternalDrives() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let drives = ExternalDriveMonitor.scanMountedExternalDrives()
+            DispatchQueue.main.async {
+                self?.externalDrives = drives
+            }
+        }
+    }
+
+    func loadPersistedTrends() {
+        sampleQueue.async { [weak self] in
+            let loaded = TrendPersistence.load()
+            let timeline = loaded.map { p in
+                TimelinePoint(
+                    timestamp: p.timestamp,
+                    cpuUser: p.cpuUser,
+                    cpuSystem: p.cpuSystem,
+                    cpuTotal: p.cpuTotal,
+                    memoryUsedPercent: p.memoryUsedPercent,
+                    swapUsedMB: p.swapUsedMB,
+                    diskReadKBps: p.diskReadKBps,
+                    diskWriteKBps: p.diskWriteKBps,
+                    netInKBps: p.netInKBps,
+                    netOutKBps: p.netOutKBps
+                )
+            }
+            self?.historyBuffer.preloadHour24(timeline)
+            let bytes = TrendPersistence.fileSizeBytes()
+            DispatchQueue.main.async {
+                self?.savedTrendBytes = bytes
+                if !timeline.isEmpty {
+                    self?.timelineHour24 = timeline.suffix(HistoryRange.hour24.maxSamples).map { $0 }
+                }
+            }
+        }
+    }
+
+    func deleteSavedTrends() {
+        TrendPersistence.delete()
+        savedTrendBytes = 0
     }
 
     func restartTimer() {
@@ -435,6 +484,31 @@ final class SystemMonitor: ObservableObject {
             let snapProfiles = self.appProfileMap
             let snapWorstMoments = self.worstMomentLog
 
+            // Optional opt-in 7-day persistence (saves at most once every 60s)
+            var updatedSavedBytes: UInt64? = nil
+            if !isCalibratingTick,
+               self.settings?.persist7DayTrends == true,
+               now.timeIntervalSince(self.lastTrendSaveDate) >= 60.0 {
+                self.lastTrendSaveDate = now
+                let persistable = snapHour24.map { p in
+                    PersistedTrendPoint(
+                        timestamp: p.timestamp,
+                        cpuUser: p.cpuUser,
+                        cpuSystem: p.cpuSystem,
+                        cpuTotal: p.cpuTotal,
+                        memoryUsedPercent: p.memoryUsedPercent,
+                        swapUsedMB: p.swapUsedMB,
+                        diskReadKBps: p.diskReadKBps,
+                        diskWriteKBps: p.diskWriteKBps,
+                        netInKBps: p.netInKBps,
+                        netOutKBps: p.netOutKBps
+                    )
+                }
+                if TrendPersistence.save(persistable, now: now) {
+                    updatedSavedBytes = TrendPersistence.fileSizeBytes()
+                }
+            }
+
             // Measure ClearTask's own scan time in milliseconds
             snap.sampleDurationMs = max(0, (ProcessInfo.processInfo.systemUptime - scanStartMono) * 1000.0)
             self.hasCompletedCalibrationTick = true
@@ -455,6 +529,9 @@ final class SystemMonitor: ObservableObject {
                 self.recordingElapsedSeconds = snapElapsed
                 self.appProfiles = snapProfiles
                 self.worstMoments = snapWorstMoments
+                if let bytes = updatedSavedBytes {
+                    self.savedTrendBytes = bytes
+                }
 
                 if let sample = maybeSample {
                     self.history.append(sample)

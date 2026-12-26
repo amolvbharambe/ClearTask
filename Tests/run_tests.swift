@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.1.0 Full Regression Tests...")
+        print("Running ClearTask v2.1.0 (Build 7) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -474,6 +474,30 @@ do {
         let diff = InsightsEngine.compareReports(earlier: a, later: b)
         expectEqual("Report diff detects +26 improvement", diff.scoreDelta == 26 && diff.overallTrend == "Improved", true)
     }
+}
+
+// 17. TrendPersistence: 7-day pruning, cap, roundtrip & corrupt recovery
+do {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let old = PersistedTrendPoint(timestamp: now.addingTimeInterval(-9 * 86400), cpuUser: 10, cpuSystem: 5, cpuTotal: 15, memoryUsedPercent: 50, swapUsedMB: 0, diskReadKBps: 10, diskWriteKBps: 10, netInKBps: 5, netOutKBps: 2)
+    let fresh = PersistedTrendPoint(timestamp: now.addingTimeInterval(-3600), cpuUser: 20, cpuSystem: 8, cpuTotal: 28, memoryUsedPercent: 60, swapUsedMB: 120, diskReadKBps: 20, diskWriteKBps: 15, netInKBps: 8, netOutKBps: 3)
+
+    let pruned = TrendPersistence.prune([old, fresh], now: now)
+    expectEqual("Prunes points older than 7 days", pruned.count == 1 && pruned[0] == fresh, true)
+
+    let encoded = TrendPersistence.encode([old, fresh], now: now)
+    let decoded = TrendPersistence.decode(from: encoded, now: now)
+    expectEqual("Trend encode/decode roundtrip preserves fresh point", decoded.count == 1 && decoded[0].cpuTotal == 28, true)
+
+    let corrupt = TrendPersistence.decode(from: Data("broken".utf8), now: now)
+    expectEqual("Corrupt trend JSON returns empty safely", corrupt.isEmpty, true)
+
+    var many: [PersistedTrendPoint] = []
+    for i in 0..<1100 {
+        many.append(PersistedTrendPoint(timestamp: now.addingTimeInterval(-Double(1100 - i) * 60), cpuUser: 5, cpuSystem: 2, cpuTotal: 7, memoryUsedPercent: 45, swapUsedMB: 0, diskReadKBps: 0, diskWriteKBps: 0, netInKBps: 0, netOutKBps: 0))
+    }
+    let capped = TrendPersistence.prune(many, now: now)
+    expectEqual("Trend storage caps at 1008 entries", capped.count == 1008, true)
 }
 
         print("")

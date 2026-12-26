@@ -13,12 +13,25 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.1.0 Build 6`)
+## Key Features (`v2.1.0 Build 7`)
 - **"Explain My Mac" Health Score (`0–100`):** Weighted, transparent score across Processor (`30%`), Memory Pressure (`30%`), Free Storage (`15%`), Thermal State (`15%`), and Power/Uptime (`10%`) — plus *why* the score changed.
 - **Worst Moments This Session:** Automatically records the top 5 lowest Health Score dips (grouped by 60-second windows) so you can see what slowed your Mac down even after it cools back down.
 - **Sleep / Overnight Battery Drain Tracker:** Measures battery % drop between macOS sleep and wake events (no `sudo` needed) inside **Diagnostics → Battery**.
 - **"What Is This Process?" Quick Lookup:** Offline dictionary inside **Tips & Tricks** explaining cryptic Activity Monitor names (like `bird`, `mds_stores`, `trustd`, `kernel_task`) even when not running.
 - **Before-vs-After Report Compare:** Load any two saved ClearTask JSON reports side by side inside **Diagnostics → Compare**.
+- **External Drives & Mount Health Card:** Lists USB drives, SD cards, external SSDs, and mounted DMGs with free space warnings (read-only, never auto-ejects).
+- **Network Connection State Card:** Uses Apple's local `NWPathMonitor` to show `Wi-Fi / Ethernet / Hotspot / Offline / Low Data Mode` — zero packet reading.
+- **Opt-In Local 7-Day Trend Storage:** OFF by default; saves 10-minute downsampled buckets to `~/Library/Application Support/ClearTask/trends_7d.json` (`0600`, auto-pruned to 7 days, one-click delete).
+- **Safe Restart Checklist & Frozen App Rescue:** Interactive app-saving checklist plus plain-English steps for spinning beachballs (`Wait 60s → Quit Gently → Cmd+Option+Esc`).
+
+## Screenshots
+See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-reviewed captures in `docs/screenshots/`.
+<!-- Uncomment once screenshots are added:
+![Overview](docs/screenshots/overview.png)
+![Explain My Mac](docs/screenshots/explain-my-mac.png)
+![Diagnostics](docs/screenshots/diagnostics.png)
+![AMOLED Black](docs/screenshots/amoled-dark.png)
+-->
 - **Plain-English Labels & Dual Modes:** Switch seamlessly between **Everyday Mode** (*Processor Power*, *Active Memory*, *Power Drain (Estimate)*) and **Technical Mode** (`PID`s, threads, `root`, active network interfaces, scan time in `ms`).
 - **Customizable Overview Dashboard:** Reorder (`↑`/`↓`) or hide metric cards (always keeps at least 1 card visible) and toggle the Quick Info Strip, Live CPU Sparkline, and Top 5 Apps list.
 - **Smart App Grouping & Profiles:** Groups browser tabs and app helpers under one row (expandable to inspect individual `PID`s), plus rolling per-app Behavior Profiles (`Avg/Peak CPU & Memory`, unusual-spike check).
@@ -43,15 +56,15 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 75 zero-dependency regression tests
+# 1. Run all 79 zero-dependency regression tests
 bash Tests/run_tests.sh
 
-# 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg bundles
+# 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS
 bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.1.0_Build6_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.1.0_Build7_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

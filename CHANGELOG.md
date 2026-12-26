@@ -1,12 +1,17 @@
 # Changelog
 
-## `v2.1.0 (Build 6)` — 2026-12-27
-- Added **Worst Moments This Session** recorder (top 5 lowest Health Score dips, coalesced within 60-second windows) inside Explain My Mac and Overview.
-- Added **Sleep / Overnight Battery Drain Tracker** using standard macOS sleep/wake notifications inside Diagnostics → Battery.
-- Added **"What Is This Process?"** offline quick lookup inside Tips & Tricks.
-- Added **Compare Two Saved JSON Reports** (`Before vs. After` diff) inside Diagnostics → Compare.
-- Added live GitHub link in About & README, **response/reporting SLA** in `SECURITY.md`, and **GitHub Actions CI** (`.github/workflows/build.yml`).
-- Regression tests expanded to **75 tests**.
+## `v2.1.0 (Build 7)` — 2026-12-27
+- Completed all 11 roadmap upgrades:
+  - **Worst Moments This Session** recorder (60s deduplication, top 5 dips).
+  - **Sleep / Overnight Battery Drain Tracker** (`NSWorkspace` sleep/wake events, zero `sudo`).
+  - **"What Is This Process?"** offline lookup inside Tips & Tricks.
+  - **External Drive & Mount Health Card** inside Diagnostics → Storage (read-only).
+  - **Network State Card** (`NWPathMonitor`: Wi-Fi/Ethernet/Hotspot/Offline/Low Data Mode, zero packet reading).
+  - **Compare Two Saved JSON Reports** (`Before vs. After` diff) inside Diagnostics → Compare.
+  - **Opt-In Local 7-Day Trend Storage** (OFF by default, `0600` permissions, auto-pruned to 7 days, one-click delete).
+  - **Safe Restart Checklist & "Is an App Frozen?" Rescue Guide** inside Explain My Mac.
+  - **GitHub Actions CI** (`.github/workflows/build.yml`), automatic **`SHA256SUMS_v*.txt`** generation in `build.sh`, **`SECURITY.md` response SLA**, and **privacy-safe Screenshots Guide** (`docs/SCREENSHOTS_GUIDE.md`).
+- Regression tests expanded to **79 tests**.
 
 ## `v2.0.0 (Build 5)` — 2026-12-27
 - Customizable Overview dashboard (`DashboardConfig.swift`): reorder/hide metric cards (keeps at least 1 visible) and toggle Quick Info Strip, Live CPU Sparkline, and Top 5 Apps.

@@ -211,6 +211,7 @@ build_arch() {
         -framework SwiftUI \
         -framework Combine \
         -framework IOKit \
+        -framework Network \
         -framework UserNotifications \
         -o "$macos_dir/$APP_NAME" \
         "${SWIFT_FILES[@]}"
@@ -269,6 +270,13 @@ case "$ARCH_MODE" in
         exit 1
         ;;
 esac
+
+if [[ "$MAKE_DMG" -eq 1 ]] && command -v shasum >/dev/null 2>&1; then
+    if compgen -G "$DIST_DIR/${APP_NAME}_v${VERSION}_Build${BUILD_NUM}_macOS_*.dmg" >/dev/null; then
+        (cd "$DIST_DIR" && shasum -a 256 "${APP_NAME}_v${VERSION}_Build${BUILD_NUM}_macOS_"*.dmg > "SHA256SUMS_v${VERSION}_Build${BUILD_NUM}.txt")
+        echo "  ✓ Generated: $DIST_DIR/SHA256SUMS_v${VERSION}_Build${BUILD_NUM}.txt"
+    fi
+fi
 
 echo ""
 echo "Done! Outputs saved in: $DIST_DIR"
