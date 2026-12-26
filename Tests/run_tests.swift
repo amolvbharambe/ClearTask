@@ -1,0 +1,445 @@
+import Foundation
+
+// Zero-dependency regression tests for ClearTask's core reliability math.
+// Run via: bash Tests/run_tests.sh
+
+@main
+struct ClearTaskTests {
+    static var passed = 0
+    static var failed = 0
+
+    static func expectEqual(_ label: String, _ actual: Bool, _ expected: Bool) {
+        if actual == expected {
+            passed += 1
+            print("  ✓ \(label)")
+        } else {
+            failed += 1
+            print("  ✗ \(label) — expected \(expected), got \(actual)")
+        }
+    }
+
+    static func expectApprox(_ label: String, _ actual: Double, _ expected: Double, tolerance: Double = 0.01) {
+        if abs(actual - expected) <= tolerance {
+            passed += 1
+            print("  ✓ \(label)")
+        } else {
+            failed += 1
+            print("  ✗ \(label) — expected ~\(expected), got \(actual)")
+        }
+    }
+
+    static func main() {
+        print("Running ClearTask v2.0.0 Full Regression Tests...")
+
+// 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
+do {
+    let id = ProcessIdentity(pid: 500, startTimeSec: 1_700_000_000, startTimeUSec: 123)
+    let prev = ProcessDeltaState(
+        identity: id,
+        cpuTotalNs: 10_000_000_000,
+        diskReadBytes: 1_000_000,
+        diskWriteBytes: 2_000_000,
+        wakeups: 100,
+        monotonicTimestamp: 100.0
+    )
+    let res = TelemetryMath.computeProcessDelta(
+        previous: prev,
+        currentIdentity: id,
+        currentCPUTotalNs: 13_000_000_000, // +3s CPU over 2s wall = 150%
+        currentDiskReadBytes: 1_400_000,
+        currentDiskWriteBytes: 2_600_000,
+        currentWakeups: 150,
+        nowMonotonic: 102.0
+    )
+    expectApprox("Multi-core CPU delta (150%)", res.cpuPercent, 150.0)
+    expectApprox("Disk read rate (200 KB/s)", res.diskReadBytesPerSec, 200_000.0)
+    expectApprox("Disk write rate (300 KB/s)", res.diskWriteBytesPerSec, 300_000.0)
+    expectApprox("Wakeups per second (25/s)", res.wakeupsPerSec, 25.0)
+    expectEqual("Not marked as PID reuse", res.wasResetForPIDReuse, false)
+}
+
+// 2. PID reuse safeguard (same PID, new start time => MUST reset to 0)
+do {
+    let oldID = ProcessIdentity(pid: 777, startTimeSec: 1_700_000_100, startTimeUSec: 0)
+    let newID = ProcessIdentity(pid: 777, startTimeSec: 1_700_000_500, startTimeUSec: 0)
+    let prev = ProcessDeltaState(
+        identity: oldID,
+        cpuTotalNs: 5_000_000_000,
+        diskReadBytes: 10_000,
+        diskWriteBytes: 20_000,
+        wakeups: 50,
+        monotonicTimestamp: 200.0
+    )
+    let res = TelemetryMath.computeProcessDelta(
+        previous: prev,
+        currentIdentity: newID,
+        currentCPUTotalNs: 90_000_000_000, // Would spike massively if PID reuse wasn't caught!
+        currentDiskReadBytes: 99_000_000,
+        currentDiskWriteBytes: 88_000_000,
+        currentWakeups: 5_000,
+        nowMonotonic: 202.0
+    )
+    expectEqual("PID reuse detected", res.wasResetForPIDReuse, true)
+    expectApprox("PID reuse resets CPU to 0", res.cpuPercent, 0.0)
+    expectApprox("PID reuse resets disk read to 0", res.diskReadBytesPerSec, 0.0)
+    expectApprox("PID reuse resets wakeups to 0", res.wakeupsPerSec, 0.0)
+}
+
+// 3. Counter reset / backwards counter safety
+do {
+    let id = ProcessIdentity(pid: 888, startTimeSec: 1_700_000_200, startTimeUSec: 42)
+    let prev = ProcessDeltaState(
+        identity: id,
+        cpuTotalNs: 50_000_000_000,
+        diskReadBytes: 10_000_000,
+        diskWriteBytes: 10_000_000,
+        wakeups: 1000,
+        monotonicTimestamp: 300.0
+    )
+    let res = TelemetryMath.computeProcessDelta(
+        previous: prev,
+        currentIdentity: id,
+        currentCPUTotalNs: 1_000_000, // Decreased
+        currentDiskReadBytes: 500,    // Decreased
+        currentDiskWriteBytes: 500,   // Decreased
+        currentWakeups: 10,           // Decreased
+        nowMonotonic: 302.0
+    )
+    expectApprox("Backwards CPU clamps safely to 0", res.cpuPercent, 0.0)
+    expectApprox("Backwards disk read clamps safely to 0", res.diskReadBytesPerSec, 0.0)
+    expectApprox("Backwards disk write clamps safely to 0", res.diskWriteBytesPerSec, 0.0)
+    expectApprox("Backwards wakeups clamp safely to 0", res.wakeupsPerSec, 0.0)
+}
+
+// 4. Short sampling interval guard (dt <= 0.2s)
+do {
+    let id = ProcessIdentity(pid: 999, startTimeSec: 1_700_000_300, startTimeUSec: 1)
+    let prev = ProcessDeltaState(
+        identity: id,
+        cpuTotalNs: 1_000_000_000,
+        diskReadBytes: 0,
+        diskWriteBytes: 0,
+        wakeups: 0,
+        monotonicTimestamp: 400.0
+    )
+    let res = TelemetryMath.computeProcessDelta(
+        previous: prev,
+        currentIdentity: id,
+        currentCPUTotalNs: 2_000_000_000,
+        currentDiskReadBytes: 10_000,
+        currentDiskWriteBytes: 10_000,
+        currentWakeups: 10,
+        nowMonotonic: 400.05
+    )
+    expectApprox("Short dt <= 0.2s returns 0 CPU", res.cpuPercent, 0.0)
+}
+
+// 5. Per-interface network tracking (switch Wi-Fi/Ethernet + counter wrap)
+do {
+    let prev: [String: NetworkCounters] = [
+        "en0": NetworkCounters(inBytes: 1_000, outBytes: 500),
+        "en1": NetworkCounters(inBytes: 9_000_000, outBytes: 3_000_000) // Unplugged on next tick
+    ]
+    let curr: [String: NetworkCounters] = [
+        "en0": NetworkCounters(inBytes: 3_000, outBytes: 1_500), // +2000 in, +1000 out over 2s
+        "en2": NetworkCounters(inBytes: 50_000, outBytes: 25_000) // Newly plugged in (should NOT spike)
+    ]
+    let res = TelemetryMath.computeNetworkDelta(previous: prev, current: curr, dt: 2.0)
+    expectEqual("Matched only continuing interface (en0)", res.matchedInterfaces == 1, true)
+    expectApprox("Per-interface in rate (1000 B/s)", res.inBytesPerSec, 1_000.0)
+    expectApprox("Per-interface out rate (500 B/s)", res.outBytesPerSec, 500.0)
+    expectEqual("No phantom reset", res.skippedResetCount == 0, true)
+
+    let wrappedCurr: [String: NetworkCounters] = [
+        "en0": NetworkCounters(inBytes: 200, outBytes: 2_000) // in wrapped/reset
+    ]
+    let wrapRes = TelemetryMath.computeNetworkDelta(previous: prev, current: wrappedCurr, dt: 2.0)
+    expectEqual("Detected 1 wrapped counter", wrapRes.skippedResetCount == 1, true)
+    expectApprox("Wrapped inBytes clamps to 0", wrapRes.inBytesPerSec, 0.0)
+    expectApprox("Unaffected outBytes still accurate (750 B/s)", wrapRes.outBytesPerSec, 750.0)
+}
+
+// 6. Freshness status transitions
+do {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    expectEqual("Paused wins over live", TelemetryMath.evaluateFreshness(lastSampleDate: base, refreshInterval: 2, isPaused: true, isCalibrating: false, now: base) == .paused, true)
+    expectEqual("Nil date => calibrating", TelemetryMath.evaluateFreshness(lastSampleDate: nil, refreshInterval: 2, isPaused: false, isCalibrating: false, now: base) == .calibrating, true)
+    expectEqual("2s old => live", TelemetryMath.evaluateFreshness(lastSampleDate: base, refreshInterval: 2, isPaused: false, isCalibrating: false, now: base.addingTimeInterval(2)) == .live, true)
+    expectEqual("8s old => aging", TelemetryMath.evaluateFreshness(lastSampleDate: base, refreshInterval: 2, isPaused: false, isCalibrating: false, now: base.addingTimeInterval(8)) == .aging, true)
+    expectEqual("20s old => stale", TelemetryMath.evaluateFreshness(lastSampleDate: base, refreshInterval: 2, isPaused: false, isCalibrating: false, now: base.addingTimeInterval(20)) == .stale, true)
+}
+
+// 7. Memory pressure fallback
+do {
+    expectEqual("50% RAM => calm (0)", TelemetryMath.fallbackMemoryPressureRank(usedBytes: 50, totalBytes: 100) == 0, true)
+    expectEqual("75% RAM => busy (1)", TelemetryMath.fallbackMemoryPressureRank(usedBytes: 75, totalBytes: 100) == 1, true)
+    expectEqual("90% RAM => heavy (2)", TelemetryMath.fallbackMemoryPressureRank(usedBytes: 90, totalBytes: 100) == 2, true)
+    expectEqual("Zero total safe", TelemetryMath.fallbackMemoryPressureRank(usedBytes: 10, totalBytes: 0) == 0, true)
+}
+
+// 8. Quiet Hours overnight wrap
+do {
+    expectEqual("Disabled always false", TelemetryMath.isInQuietHours(nowMinutes: 60, startMinutes: 1320, endMinutes: 420, enabled: false), false)
+    expectEqual("Overnight 23:00 inside 22:00-07:00", TelemetryMath.isInQuietHours(nowMinutes: 23 * 60, startMinutes: 22 * 60, endMinutes: 7 * 60, enabled: true), true)
+    expectEqual("Overnight 03:00 inside 22:00-07:00", TelemetryMath.isInQuietHours(nowMinutes: 3 * 60, startMinutes: 22 * 60, endMinutes: 7 * 60, enabled: true), true)
+    expectEqual("Overnight 12:00 outside 22:00-07:00", TelemetryMath.isInQuietHours(nowMinutes: 12 * 60, startMinutes: 22 * 60, endMinutes: 7 * 60, enabled: true), false)
+    expectEqual("Equal start/end disables quiet hours", TelemetryMath.isInQuietHours(nowMinutes: 12 * 60, startMinutes: 600, endMinutes: 600, enabled: true), false)
+}
+
+// 9. Health Score (weights sum to 100, calm vs heavy, delta explanation)
+do {
+    let calmReport = IntelligenceEngine.computeHealthScore(
+        input: HealthScoreInput(
+            isCalibrating: false,
+            totalCPUPercent: 15,
+            memoryPressureRank: 0,
+            memoryUsedPercent: 55,
+            swapUsedBytes: 0,
+            diskFreeBytes: 120_000_000_000,
+            thermalRank: 0,
+            hasBattery: true,
+            isOnACPower: true,
+            batteryPercent: 95,
+            uptimeSeconds: 2 * 86400,
+            topAppName: "Safari",
+            previousScore: 90
+        )
+    )
+    let weightSum = calmReport.components.reduce(0) { $0 + $1.weightPercent }
+    expectEqual("Health score weights sum to 100", weightSum == 100, true)
+    expectEqual("Calm Mac scores >= 80", calmReport.overallScore >= 80, true)
+    expectEqual("Calm verdict label", calmReport.verdictLabel == "Calm", true)
+
+    let heavyReport = IntelligenceEngine.computeHealthScore(
+        input: HealthScoreInput(
+            isCalibrating: false,
+            totalCPUPercent: 95,
+            memoryPressureRank: 2,
+            memoryUsedPercent: 96,
+            swapUsedBytes: 6_000_000_000,
+            diskFreeBytes: 5_000_000_000,
+            thermalRank: 2,
+            hasBattery: true,
+            isOnACPower: false,
+            batteryPercent: 8,
+            uptimeSeconds: 30 * 86400,
+            topAppName: "VideoRenderer",
+            previousScore: calmReport.overallScore
+        )
+    )
+    expectEqual("Heavy Mac scores < 55", heavyReport.overallScore < 55, true)
+    expectEqual("Heavy verdict label", heavyReport.verdictLabel == "Heavy", true)
+    expectEqual("Negative delta tracked", (heavyReport.deltaFromPrevious ?? 0) < 0, true)
+}
+
+// 10. Baseline comparison ("What's Changed?")
+do {
+    let now = Date()
+    var points: [TimelinePoint] = []
+    for i in 0..<4 {
+        points.append(TimelinePoint(timestamp: now.addingTimeInterval(Double(i)), cpuUser: 10, cpuSystem: 5, cpuTotal: 15, memoryUsedPercent: 50, swapUsedMB: 0, diskReadKBps: 100, diskWriteKBps: 50, netInKBps: 10, netOutKBps: 5))
+    }
+    let tooFew = IntelligenceEngine.buildBaselineComparison(points: points, currentCPU: 80, currentMemoryPercent: 60, currentDiskKBps: 200, topAppName: "Chrome")
+    expectEqual("Baseline waits for 8+ samples", tooFew.hasBaseline, false)
+
+    for i in 4..<10 {
+        points.append(TimelinePoint(timestamp: now.addingTimeInterval(Double(i)), cpuUser: 12, cpuSystem: 6, cpuTotal: 18, memoryUsedPercent: 52, swapUsedMB: 0, diskReadKBps: 100, diskWriteKBps: 50, netInKBps: 10, netOutKBps: 5))
+    }
+    let jumped = IntelligenceEngine.buildBaselineComparison(points: points, currentCPU: 75, currentMemoryPercent: 55, currentDiskKBps: 150, topAppName: "Chrome")
+    expectEqual("Baseline active at 10 samples", jumped.hasBaseline, true)
+    expectEqual("Detects big CPU jump", jumped.headline.contains("jumped"), true)
+}
+
+// 11. Per-app behavior profile (stable high RAM under green pressure is NOT unusual; sharp CPU spike IS)
+do {
+    let now = Date()
+    var prof: AppBehaviorProfile? = nil
+    for i in 0..<8 {
+        prof = IntelligenceEngine.updateAppProfile(
+            existing: prof,
+            groupKey: "bundle:/Applications/Chrome.app",
+            displayName: "Google Chrome",
+            cpuPercent: 8.0,
+            memoryBytes: 3_500_000_000,
+            energyScore: 10,
+            helperCount: 6,
+            memoryPressureRank: 0,
+            now: now.addingTimeInterval(Double(i * 2))
+        )
+    }
+    expectEqual("Stable high RAM under green pressure is NOT unusual", prof?.isUnusualNow == false, true)
+
+    let spiked = IntelligenceEngine.updateAppProfile(
+        existing: prof,
+        groupKey: "bundle:/Applications/Chrome.app",
+        displayName: "Google Chrome",
+        cpuPercent: 85.0,
+        memoryBytes: 3_600_000_000,
+        energyScore: 90,
+        helperCount: 6,
+        memoryPressureRank: 0,
+        now: now.addingTimeInterval(20)
+    )
+    expectEqual("Sharp CPU spike vs history IS unusual", spiked.isUnusualNow, true)
+}
+
+// 12. Before-and-After Verification
+do {
+    let start = Date(timeIntervalSince1970: 5_000)
+    let session = VerificationSnapshotData(
+        targetAppName: "HeavyApp",
+        actionLabel: "Quit Gently",
+        startedAt: start,
+        watchDurationSeconds: 90,
+        beforeCPUPercent: 78,
+        beforeMemoryPercent: 84,
+        beforePressureRank: 2,
+        beforeSwapBytes: 2_000_000_000
+    )
+    let improved = IntelligenceEngine.evaluateVerification(
+        session: session,
+        currentCPU: 22,
+        currentMemoryPercent: 68,
+        currentPressureRank: 0,
+        now: start.addingTimeInterval(40)
+    )
+    expectEqual("Verification detects improvement", improved.outcome == .improved, true)
+
+    let noChange = IntelligenceEngine.evaluateVerification(
+        session: session,
+        currentCPU: 77,
+        currentMemoryPercent: 84,
+        currentPressureRank: 2,
+        now: start.addingTimeInterval(95)
+    )
+    expectEqual("Verification honestly reports no change", noChange.outcome == .noChange, true)
+    expectEqual("Verification marks complete after 90s", noChange.isComplete, true)
+}
+
+// 13. Multi-range history buffer bounds
+do {
+    let buf = MultiRangeHistoryBuffer()
+    let t0 = Date(timeIntervalSince1970: 10_000)
+    for i in 0..<100 {
+        buf.append(
+            TimelinePoint(
+                timestamp: t0.addingTimeInterval(Double(i * 2)),
+                cpuUser: Double(i % 50),
+                cpuSystem: 5,
+                cpuTotal: Double(i % 50) + 5,
+                memoryUsedPercent: 55,
+                swapUsedMB: 100,
+                diskReadKBps: 50,
+                diskWriteKBps: 20,
+                netInKBps: 10,
+                netOutKBps: 5
+            )
+        )
+    }
+    expectEqual("live2m caps at 60 samples", buf.points(for: .live2m).count == 60, true)
+    expectEqual("min15 buckets down cleanly", buf.points(for: .min15).count <= 90 && buf.points(for: .min15).count < 100, true)
+    expectEqual("hour24 records into bucket", buf.points(for: .hour24).count >= 1, true)
+}
+
+// 14. Privacy redaction, HTML escaping & 6-step diagnostic report generation
+do {
+    let redacted = DiagnosticsEngine.redactText(
+        "Path: /Users/alice/Downloads/secret.pdf owned by Alice",
+        username: "alice",
+        homeDirectory: "/Users/alice"
+    )
+    expectEqual("Home path redacted", redacted.contains("/Users/[redacted]"), true)
+    expectEqual("Username redacted", !redacted.lowercased().contains("alice"), true)
+
+    let shortUserSafe = DiagnosticsEngine.redactText("Hello al", username: "al", homeDirectory: "")
+    expectEqual("Short <3-char username does not corrupt prose", shortUserSafe == "Hello al", true)
+
+    let escaped = DiagnosticsEngine.escapeHTML("<script>&\"test\"</script>")
+    expectEqual("HTML escapes script tag safely", !escaped.contains("<script>") && escaped.contains("&lt;script&gt;"), true)
+
+    let steps = DiagnosticsEngine.runSixStepCheck(
+        cpuPercent: 25,
+        memoryPressureRank: 0,
+        memoryUsedPercent: 55,
+        swapUsedBytes: 0,
+        diskFreeBytes: 100_000_000_000,
+        diskTotalBytes: 500_000_000_000,
+        diskBytesPerSec: 1_000_000,
+        thermalRank: 0,
+        thermalLabel: "Cool (Normal)",
+        startupCount: 8,
+        backgroundCount: 12,
+        topAppName: "Safari",
+        healthScore: 92,
+        verdictLabel: "Calm"
+    )
+    expectEqual("6-step check emits exactly 6 steps", steps.count == 6, true)
+
+    let model = DiagnosticReportModel(
+        generatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        appVersion: "1.3.0",
+        buildNumber: 4,
+        architecture: "Apple Silicon (arm64)",
+        macOSVersion: "macOS 15.0",
+        hardwareModel: "Mac14,2",
+        healthScore: 92,
+        verdictLabel: "Calm",
+        cpuPercent: 25,
+        memoryUsedPercent: 55,
+        memoryPressureLabel: "Calm",
+        swapText: "0 MB",
+        diskFreeGB: 100,
+        diskTotalGB: 500,
+        thermalLabel: "Cool (Normal)",
+        uptimeText: "2d 4h 0m",
+        startupItemCount: 8,
+        unreadableProcessCount: 3,
+        selfOverheadText: "0.3% CPU, 38 MB, 2.5 ms/scan",
+        batterySummary: "90% (AC), Healthy (96%), 42 cycles",
+        steps: steps,
+        topApps: [DiagnosticAppLine(name: "/Users/alice/App<1>", memoryText: "500 MB", cpuText: "3.2%", category: "Apps", isProtected: false)]
+    )
+
+    let txt = DiagnosticsEngine.renderTXT(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    expectEqual("TXT report includes redacted marker", txt.contains("[redacted]"), true)
+
+    let jsonStr = DiagnosticsEngine.renderJSON(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    let jsonValid = (try? JSONSerialization.jsonObject(with: Data(jsonStr.utf8))) != nil
+    expectEqual("JSON report parses validly", jsonValid, true)
+
+    let html = DiagnosticsEngine.renderHTML(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    expectEqual("HTML report redacts & escapes app name", html.contains("[redacted]") && html.contains("&lt;1&gt;"), true)
+}
+
+// 15. DashboardLayout customization, bounds safety, last-card guard & persistence
+do {
+    let def = DashboardLayout.defaultLayout
+    expectEqual("Default layout has 4 visible cards", def.visibleCardsInOrder.count == 4, true)
+
+    let movedUpAtTop = def.moving(.processor, direction: -1)
+    expectEqual("Moving top card up stays in bounds", movedUpAtTop.normalizedOrder().first == .processor, true)
+
+    let swapped = def.moving(.memory, direction: -1)
+    expectEqual("Moving memory up swaps with processor", swapped.normalizedOrder()[0] == .memory && swapped.normalizedOrder()[1] == .processor, true)
+
+    var hiding = def
+    hiding = hiding.togglingVisibility(.processor)
+    hiding = hiding.togglingVisibility(.memory)
+    hiding = hiding.togglingVisibility(.energy)
+    hiding = hiding.togglingVisibility(.diskNet) // Must be blocked so 1 card stays visible!
+    expectEqual("Cannot hide last remaining metric card", hiding.visibleCardsInOrder.count == 1, true)
+
+    let encoded = swapped.togglingVisibility(.energy).encode()
+    let decoded = DashboardLayout.decode(from: encoded)
+    expectEqual("Encode/decode preserves custom order", decoded.normalizedOrder()[0] == .memory, true)
+    expectEqual("Encode/decode preserves hidden card", !decoded.isVisible(.energy), true)
+
+    let recovered = DashboardLayout.decode(from: Data("not-json".utf8))
+    expectEqual("Corrupt layout recovers to default", recovered == .defaultLayout, true)
+}
+
+        print("")
+        print("Results: \(passed) passed, \(failed) failed")
+        exit(failed == 0 ? 0 : 1)
+    }
+}

@@ -1,0 +1,1475 @@
+import AppKit
+import Darwin
+import Foundation
+import IOKit.ps
+
+private struct RunningAppMeta {
+    let localizedName: String?
+    let bundleId: String?
+    let bundleURL: URL?
+    let isRegularApp: Bool
+}
+
+enum ProcessActionResult {
+    case success(String)
+    case needsAdminOrProtected(String)
+    case failure(String)
+}
+
+final class SystemMonitor: ObservableObject {
+    @Published var snapshot = SystemSnapshot()
+    @Published var processes: [ProcessEntry] = []
+    @Published var groupedApps: [GroupedAppEntry] = []
+    @Published var history: [HistorySample] = []
+    @Published var timelineLive2m: [TimelinePoint] = []
+    @Published var timelineMin15: [TimelinePoint] = []
+    @Published var timelineHour1: [TimelinePoint] = []
+    @Published var timelineHour24: [TimelinePoint] = []
+    @Published var recordingElapsedSeconds: TimeInterval = 0
+    @Published var healthScoreReport = HealthScoreReport()
+    @Published var baselineComparison = BaselineComparison(
+        hasBaseline: false,
+        baselineSampleCount: 0,
+        baselineCPUPercent: 0,
+        currentCPUPercent: 0,
+        baselineMemoryPercent: 0,
+        currentMemoryPercent: 0,
+        baselineDiskKBps: 0,
+        currentDiskKBps: 0,
+        headline: "Building your baseline...",
+        explanation: "Collecting readings so ClearTask can spot what changed.",
+        recommendation: "No action needed yet."
+    )
+    @Published var appProfiles: [String: AppBehaviorProfile] = [:]
+    @Published var rootCauses: [RootCauseAssessment] = []
+    @Published var advisorFindings: [AdvisorFinding] = []
+    @Published var startupItems: [StartupItem] = []
+    @Published var lastActionBanner: (message: String, isWarning: Bool)? = nil
+    @Published var lastSampleDate: Date? = nil
+    @Published var activeVerification: VerificationSnapshotData? = nil
+    @Published var verificationEvaluation: VerificationEvaluation? = nil
+
+    private let maxHistoryCount = 60
+    private let sampleQueue = DispatchQueue(label: "com.amolvbharambe.cleartask.monitor", qos: .utility)
+    private var timer: Timer?
+    private weak var settings: AppSettings?
+    private weak var alertManager: AlertManager?
+
+    // Previous counters & intelligence rolling state accessed only on sampleQueue
+    private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    private var prevProcSamples: [Int32: ProcessDeltaState] = [:]
+    private var prevNetByInterface: [String: NetworkCounters] = [:]
+    private var prevNetTimestamp: TimeInterval?
+    private let historyBuffer = MultiRangeHistoryBuffer()
+    private var appProfileMap: [String: AppBehaviorProfile] = [:]
+    private var lastHealthScore: Int? = nil
+    private var hasCompletedCalibrationTick = false
+    private var isSampling = false
+
+    private let hardwareModel: String
+    private let totalPhysicalMemory: UInt64
+    private let coreCount: Int
+    private let currentUID: UInt32
+    private let ownPID: Int32
+    private var timebaseNumer: UInt64 = 1
+    private var timebaseDenom: UInt64 = 1
+
+    init() {
+        self.hardwareModel = Self.readSysctlString("hw.model") ?? "Mac"
+        self.totalPhysicalMemory = Self.readSysctlUInt64("hw.memsize") ?? ProcessInfo.processInfo.physicalMemory
+        self.coreCount = max(1, ProcessInfo.processInfo.processorCount)
+        self.currentUID = getuid()
+        self.ownPID = getpid()
+
+        var tb = mach_timebase_info_data_t()
+        if mach_timebase_info(&tb) == KERN_SUCCESS, tb.denom != 0 {
+            self.timebaseNumer = UInt64(tb.numer)
+            self.timebaseDenom = UInt64(tb.denom)
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+
+    func attach(settings: AppSettings, alertManager: AlertManager) {
+        self.settings = settings
+        self.alertManager = alertManager
+        restartTimer()
+        refreshNow()
+        refreshStartupItems()
+    }
+
+    func restartTimer() {
+        timer?.invalidate()
+        timer = nil
+        guard let settings = settings else { return }
+        guard !settings.isPaused else { return }
+        let interval = max(1.0, settings.refreshInterval)
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            guard let self = self, let s = self.settings, !s.isPaused else { return }
+            self.refreshNow()
+        }
+        RunLoop.main.add(newTimer, forMode: .common)
+        self.timer = newTimer
+    }
+
+    func clearHistory() {
+        history.removeAll()
+        timelineLive2m.removeAll()
+        timelineMin15.removeAll()
+        timelineHour1.removeAll()
+        timelineHour24.removeAll()
+        recordingElapsedSeconds = 0
+        sampleQueue.async { [weak self] in
+            self?.historyBuffer.clear()
+        }
+    }
+
+    func timelinePoints(for range: HistoryRange) -> [TimelinePoint] {
+        switch range {
+        case .live2m: return timelineLive2m
+        case .min15: return timelineMin15
+        case .hour1: return timelineHour1
+        case .hour24: return timelineHour24
+        }
+    }
+
+    func dismissVerification() {
+        activeVerification = nil
+        verificationEvaluation = nil
+    }
+
+    private func startVerification(appName: String, actionLabel: String) {
+        let session = VerificationSnapshotData(
+            targetAppName: appName,
+            actionLabel: actionLabel,
+            startedAt: Date(),
+            watchDurationSeconds: 90,
+            beforeCPUPercent: snapshot.totalCPUPercent,
+            beforeMemoryPercent: snapshot.memoryUsedPercent,
+            beforePressureRank: Self.rank(for: snapshot.memoryPressure),
+            beforeSwapBytes: snapshot.swapUsedBytes
+        )
+        activeVerification = session
+        verificationEvaluation = IntelligenceEngine.evaluateVerification(
+            session: session,
+            currentCPU: snapshot.totalCPUPercent,
+            currentMemoryPercent: snapshot.memoryUsedPercent,
+            currentPressureRank: Self.rank(for: snapshot.memoryPressure),
+            now: Date()
+        )
+    }
+
+    private static func rank(for level: HealthLevel) -> Int {
+        switch level {
+        case .calm: return 0
+        case .busy: return 1
+        case .heavy: return 2
+        }
+    }
+
+    func refreshStartupItems() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let items = StartupScanner.scanAll()
+            DispatchQueue.main.async {
+                self?.startupItems = items
+            }
+        }
+    }
+
+    func refreshNow() {
+        guard !isSampling else { return }
+        isSampling = true
+
+        // Snapshot NSRunningApplication safely on main thread
+        var runningMap: [Int32: RunningAppMeta] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            let pid = app.processIdentifier
+            if pid > 0 {
+                runningMap[pid] = RunningAppMeta(
+                    localizedName: app.localizedName,
+                    bundleId: app.bundleIdentifier,
+                    bundleURL: app.bundleURL,
+                    isRegularApp: app.activationPolicy == .regular
+                )
+            }
+        }
+        let thermalState = ProcessInfo.processInfo.thermalState
+
+        sampleQueue.async { [weak self] in
+            guard let self = self else { return }
+            let scanStartMono = ProcessInfo.processInfo.systemUptime
+            let now = Date()
+            let nowMono = scanStartMono
+            let isCalibratingTick = !self.hasCompletedCalibrationTick
+
+            var snap = SystemSnapshot()
+            snap.timestamp = now
+            snap.coreCount = self.coreCount
+            snap.hardwareModel = self.hardwareModel
+            snap.memoryTotalBytes = self.totalPhysicalMemory
+            snap.thermalState = thermalState
+            snap.isCalibrating = isCalibratingTick
+
+            // 1. CPU & Memory (host_statistics64)
+            let host = mach_host_self()
+            defer { mach_port_deallocate(mach_task_self_, host) }
+
+            let cpuResult = self.readCPUUsage(host: host)
+            snap.cpuUserPercent = cpuResult.user
+            snap.cpuSystemPercent = cpuResult.system
+            snap.cpuIdlePercent = cpuResult.idle
+            snap.totalCPUPercent = min(100, cpuResult.user + cpuResult.system)
+
+            let memResult = self.readMemoryStats(host: host, totalBytes: self.totalPhysicalMemory)
+            snap.memoryActiveBytes = memResult.active
+            snap.memoryWiredBytes = memResult.wired
+            snap.memoryCompressedBytes = memResult.compressed
+            snap.memoryFreeBytes = memResult.free
+            snap.memoryUsedBytes = memResult.used
+            snap.memoryPressure = memResult.pressure
+
+            // 2. Swap, Load Avg, Uptime
+            let swap = Self.readSwapUsage()
+            snap.swapUsedBytes = swap.used
+            snap.swapTotalBytes = swap.total
+            snap.loadAverage1m = Self.readLoadAverage1m()
+            snap.uptimeSeconds = Self.readSystemUptimeSeconds()
+
+            // 3. Disk Free Space (APFS-friendly)
+            let diskSpace = Self.readRootDiskSpace()
+            snap.diskFreeBytes = diskSpace.free
+            snap.diskTotalBytes = diskSpace.total
+
+            // 4. Battery & Power
+            let power = Self.readBatteryStatus()
+            snap.hasBattery = power.hasBattery
+            snap.batteryPercent = power.percent
+            snap.isCharging = power.isCharging
+            snap.isOnACPower = power.isOnAC
+
+            // 5. Network I/O (per-interface safeguard against Wi-Fi/Ethernet switching & wraps)
+            let net = self.readNetworkThroughput(nowMono: nowMono)
+            snap.netInBytesPerSec = net.inRate
+            snap.netOutBytesPerSec = net.outRate
+            snap.activeNetworkInterfaces = net.interfaces
+            snap.networkSkippedResets = net.skippedResets
+
+            // 6. Processes + per-process Disk I/O, Energy & PID-reuse safeguard
+            let procData = self.readProcesses(nowMono: nowMono, runningMap: runningMap)
+            let procs = procData.entries
+            snap.diskReadBytesPerSec = procData.totalDiskReadRate
+            snap.diskWriteBytesPerSec = procData.totalDiskWriteRate
+            snap.unreadableProcessCount = procData.unreadableCount
+            snap.pidReuseResetCount = procData.pidReuseResets
+            snap.selfCPUPercent = procData.selfCPU
+            snap.selfMemoryBytes = procData.selfMemory
+
+            // 7. Grouped Apps
+            let grouped = Self.buildGroupedApps(from: procs)
+
+            // 8. History sample + Intelligence updates (skip initial calibration tick to avoid fake 0% start)
+            let pressureRank = Self.rank(for: snap.memoryPressure)
+            let thermalRank = Self.rank(for: snap.thermalLevel)
+            let topApp = grouped.first(where: { $0.category == .apps }) ?? grouped.first
+
+            var maybeSample: HistorySample? = nil
+            if !isCalibratingTick {
+                let point = TimelinePoint(
+                    timestamp: now,
+                    cpuUser: snap.cpuUserPercent,
+                    cpuSystem: snap.cpuSystemPercent,
+                    cpuTotal: snap.totalCPUPercent,
+                    memoryUsedPercent: snap.memoryUsedPercent,
+                    swapUsedMB: Double(snap.swapUsedBytes) / 1_048_576.0,
+                    diskReadKBps: snap.diskReadBytesPerSec / 1024.0,
+                    diskWriteKBps: snap.diskWriteBytesPerSec / 1024.0,
+                    netInKBps: snap.netInBytesPerSec / 1024.0,
+                    netOutKBps: snap.netOutBytesPerSec / 1024.0
+                )
+                self.historyBuffer.append(point)
+                maybeSample = HistorySample(
+                    timestamp: now,
+                    cpuUser: point.cpuUser,
+                    cpuSystem: point.cpuSystem,
+                    cpuTotal: point.cpuTotal,
+                    memoryUsedPercent: point.memoryUsedPercent,
+                    swapUsedMB: point.swapUsedMB,
+                    diskReadKBps: point.diskReadKBps,
+                    diskWriteKBps: point.diskWriteKBps,
+                    netInKBps: point.netInKBps,
+                    netOutKBps: point.netOutKBps
+                )
+
+                // Update rolling per-app behavior profiles
+                var activeKeys = Set<String>()
+                for g in grouped {
+                    activeKeys.insert(g.id)
+                    let updated = IntelligenceEngine.updateAppProfile(
+                        existing: self.appProfileMap[g.id],
+                        groupKey: g.id,
+                        displayName: g.displayName,
+                        cpuPercent: g.totalCPUPercent,
+                        memoryBytes: g.totalMemoryBytes,
+                        energyScore: g.totalEnergyScore,
+                        helperCount: g.helperCount,
+                        memoryPressureRank: pressureRank,
+                        now: now
+                    )
+                    self.appProfileMap[g.id] = updated
+                }
+                // Keep profile cache bounded (prune apps not seen in > 30 min)
+                if self.appProfileMap.count > 250 {
+                    let cutoff = now.addingTimeInterval(-1800)
+                    self.appProfileMap = self.appProfileMap.filter { activeKeys.contains($0.key) || $0.value.lastSeen >= cutoff }
+                }
+            }
+
+            // 9. Transparent 0–100 Health Score + verdict
+            let scoreReport = IntelligenceEngine.computeHealthScore(
+                input: HealthScoreInput(
+                    isCalibrating: isCalibratingTick,
+                    totalCPUPercent: snap.totalCPUPercent,
+                    memoryPressureRank: pressureRank,
+                    memoryUsedPercent: snap.memoryUsedPercent,
+                    swapUsedBytes: snap.swapUsedBytes,
+                    diskFreeBytes: snap.diskFreeBytes,
+                    thermalRank: thermalRank,
+                    hasBattery: snap.hasBattery,
+                    isOnACPower: snap.isOnACPower,
+                    batteryPercent: snap.batteryPercent,
+                    uptimeSeconds: snap.uptimeSeconds,
+                    topAppName: topApp?.displayName,
+                    previousScore: self.lastHealthScore
+                )
+            )
+            if !isCalibratingTick {
+                self.lastHealthScore = scoreReport.overallScore
+                snap.overallHealth = scoreReport.statusRank == 2 ? .heavy : (scoreReport.statusRank == 1 ? .busy : .calm)
+                snap.healthHeadline = scoreReport.headline
+                snap.healthDetail = scoreReport.explanation
+            } else {
+                snap.overallHealth = .calm
+                snap.healthHeadline = "Calibrating live readings..."
+                snap.healthDetail = "Collecting the first baseline sample so CPU, Disk, Network, and Health Score are accurate."
+            }
+
+            // 10. Baseline "What's Changed?" + Root Causes + Advisor findings
+            let baseline = IntelligenceEngine.buildBaselineComparison(
+                points: self.historyBuffer.live2m,
+                currentCPU: snap.totalCPUPercent,
+                currentMemoryPercent: snap.memoryUsedPercent,
+                currentDiskKBps: snap.diskTotalBytesPerSec / 1024.0,
+                topAppName: topApp?.displayName
+            )
+            let rootCauses = Self.buildRootCauses(snapshot: snap, grouped: grouped, profiles: self.appProfileMap)
+            let findings = Self.buildAdvisorFindings(snapshot: snap, grouped: grouped)
+
+            let snapLive2m = self.historyBuffer.live2m
+            let snapMin15 = self.historyBuffer.min15
+            let snapHour1 = self.historyBuffer.hour1
+            let snapHour24 = self.historyBuffer.hour24
+            let snapElapsed = self.historyBuffer.recordingElapsedSeconds(now: now)
+            let snapProfiles = self.appProfileMap
+
+            // Measure ClearTask's own scan time in milliseconds
+            snap.sampleDurationMs = max(0, (ProcessInfo.processInfo.systemUptime - scanStartMono) * 1000.0)
+            self.hasCompletedCalibrationTick = true
+
+            DispatchQueue.main.async {
+                self.snapshot = snap
+                self.lastSampleDate = now
+                self.processes = procs
+                self.groupedApps = grouped
+                self.healthScoreReport = scoreReport
+                self.baselineComparison = baseline
+                self.rootCauses = rootCauses
+                self.advisorFindings = findings
+                self.timelineLive2m = snapLive2m
+                self.timelineMin15 = snapMin15
+                self.timelineHour1 = snapHour1
+                self.timelineHour24 = snapHour24
+                self.recordingElapsedSeconds = snapElapsed
+                self.appProfiles = snapProfiles
+
+                if let sample = maybeSample {
+                    self.history.append(sample)
+                    if self.history.count > self.maxHistoryCount {
+                        self.history.removeFirst(self.history.count - self.maxHistoryCount)
+                    }
+                }
+
+                // Update active Before-and-After Verification watcher if running
+                if let session = self.activeVerification {
+                    self.verificationEvaluation = IntelligenceEngine.evaluateVerification(
+                        session: session,
+                        currentCPU: snap.totalCPUPercent,
+                        currentMemoryPercent: snap.memoryUsedPercent,
+                        currentPressureRank: pressureRank,
+                        now: now
+                    )
+                }
+
+                if !isCalibratingTick, let settings = self.settings, let alertManager = self.alertManager {
+                    alertManager.evaluate(snapshot: snap, topApp: grouped.first, settings: settings)
+                }
+                self.isSampling = false
+            }
+        }
+    }
+
+    // MARK: - Darwin / Mach Readers
+
+    private func readCPUUsage(host: host_t) -> (user: Double, system: Double, idle: Double) {
+        var info = host_cpu_load_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<host_cpu_load_info_data_t>.stride / MemoryLayout<integer_t>.stride
+        )
+        let kr = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+                host_statistics64(host, HOST_CPU_LOAD_INFO, rebound, &count)
+            }
+        }
+        guard kr == KERN_SUCCESS else {
+            return (0, 0, 100)
+        }
+
+        let user = UInt64(info.cpu_ticks.0)
+        let system = UInt64(info.cpu_ticks.1)
+        let idle = UInt64(info.cpu_ticks.2)
+        let nice = UInt64(info.cpu_ticks.3)
+
+        defer { prevCPUTicks = (user, system, idle, nice) }
+
+        guard let prev = prevCPUTicks else {
+            return (0, 0, 100)
+        }
+
+        let dUser = user >= prev.user ? user - prev.user : 0
+        let dSys = system >= prev.system ? system - prev.system : 0
+        let dIdle = idle >= prev.idle ? idle - prev.idle : 0
+        let dNice = nice >= prev.nice ? nice - prev.nice : 0
+        let total = dUser + dSys + dIdle + dNice
+        guard total > 0 else {
+            return (0, 0, 100)
+        }
+
+        let userPct = (Double(dUser + dNice) / Double(total)) * 100.0
+        let sysPct = (Double(dSys) / Double(total)) * 100.0
+        let idlePct = max(0, 100.0 - userPct - sysPct)
+        return (userPct, sysPct, idlePct)
+    }
+
+    private func readMemoryStats(
+        host: host_t,
+        totalBytes: UInt64
+    ) -> (active: UInt64, wired: UInt64, compressed: UInt64, free: UInt64, used: UInt64, pressure: HealthLevel) {
+        var pageSize: vm_size_t = 4096
+        host_page_size(host, &pageSize)
+        let ps = UInt64(pageSize)
+
+        var vm = vm_statistics64_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride
+        )
+        let kr = withUnsafeMutablePointer(to: &vm) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { rebound in
+                host_statistics64(host, HOST_VM_INFO64, rebound, &count)
+            }
+        }
+        guard kr == KERN_SUCCESS else {
+            return (0, 0, 0, totalBytes, 0, .calm)
+        }
+
+        let active = UInt64(vm.active_count) * ps
+        let wired = UInt64(vm.wire_count) * ps
+        let compressed = UInt64(vm.compressor_page_count) * ps
+        let free = (UInt64(vm.free_count) + UInt64(vm.speculative_count)) * ps
+
+        // Match Activity Monitor's "Memory Used" formula closely
+        let internalPages = UInt64(vm.internal_page_count)
+        let purgeablePages = UInt64(vm.purgeable_count)
+        let appPages = internalPages >= purgeablePages ? (internalPages - purgeablePages) : UInt64(vm.active_count)
+        let used = min(totalBytes, (appPages * ps) + wired + compressed)
+
+        let pressure: HealthLevel
+        if let kernelLevel = Self.readKernelMemoryPressureLevel() {
+            switch kernelLevel {
+            case 4: pressure = .heavy
+            case 2: pressure = .busy
+            default: pressure = .calm
+            }
+        } else {
+            let rank = TelemetryMath.fallbackMemoryPressureRank(usedBytes: used, totalBytes: totalBytes)
+            switch rank {
+            case 2: pressure = .heavy
+            case 1: pressure = .busy
+            default: pressure = .calm
+            }
+        }
+
+        return (active, wired, compressed, free, used, pressure)
+    }
+
+    private func readNetworkThroughput(
+        nowMono: TimeInterval
+    ) -> (inRate: Double, outRate: Double, interfaces: [String], skippedResets: Int) {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
+            return (0, 0, [], 0)
+        }
+        defer { freeifaddrs(first) }
+
+        var physicalMap: [String: NetworkCounters] = [:]
+        var fallbackMap: [String: NetworkCounters] = [:]
+
+        // Track counters per interface name to survive Wi-Fi <-> Ethernet / VPN switching cleanly
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let ptr = cursor {
+            let ifa = ptr.pointee
+            let flags = Int32(bitPattern: ifa.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+
+            if isUp && !isLoopback,
+               let addr = ifa.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_LINK),
+               let namePtr = ifa.ifa_name,
+               let dataRaw = ifa.ifa_data {
+                let name = String(cString: namePtr)
+                let data = dataRaw.assumingMemoryBound(to: if_data.self).pointee
+                let counters = NetworkCounters(inBytes: UInt64(data.ifi_ibytes), outBytes: UInt64(data.ifi_obytes))
+
+                if name.hasPrefix("en") || name.hasPrefix("pdp_ip") {
+                    physicalMap[name] = counters
+                } else if !name.hasPrefix("awdl") && !name.hasPrefix("llw") &&
+                            !name.hasPrefix("bridge") && !name.hasPrefix("gif") &&
+                            !name.hasPrefix("stf") && !name.hasPrefix("anpi") {
+                    fallbackMap[name] = counters
+                }
+            }
+            cursor = ifa.ifa_next
+        }
+
+        let currentMap = physicalMap.isEmpty ? fallbackMap : physicalMap
+        let sortedNames = currentMap.keys.sorted()
+
+        let dt = prevNetTimestamp.map { nowMono - $0 } ?? 0
+        let delta = TelemetryMath.computeNetworkDelta(
+            previous: prevNetByInterface,
+            current: currentMap,
+            dt: dt
+        )
+
+        prevNetByInterface = currentMap
+        prevNetTimestamp = nowMono
+
+        return (delta.inBytesPerSec, delta.outBytesPerSec, sortedNames, delta.skippedResetCount)
+    }
+
+    private func readProcesses(
+        nowMono: TimeInterval,
+        runningMap: [Int32: RunningAppMeta]
+    ) -> (entries: [ProcessEntry], totalDiskReadRate: Double, totalDiskWriteRate: Double, unreadableCount: Int, pidReuseResets: Int, selfCPU: Double, selfMemory: UInt64) {
+        let estimatedCount = proc_listallpids(nil, 0)
+        let capacity = max(256, Int(estimatedCount) + 128)
+        var pids = [pid_t](repeating: 0, count: capacity)
+        let bufSize = Int32(pids.count * MemoryLayout<pid_t>.stride)
+        let actualCount = pids.withUnsafeMutableBytes { rawBuf in
+            proc_listallpids(rawBuf.baseAddress, bufSize)
+        }
+        guard actualCount > 0 else {
+            return ([], 0, 0, 0, 0, 0, 0)
+        }
+
+        let pathBufferSize = 4096
+        var pathBuffer = [CChar](repeating: 0, count: pathBufferSize)
+        var newPrevSamples: [Int32: ProcessDeltaState] = [:]
+        newPrevSamples.reserveCapacity(Int(actualCount))
+
+        var entries: [ProcessEntry] = []
+        entries.reserveCapacity(Int(actualCount))
+
+        var totalReadRate: Double = 0
+        var totalWriteRate: Double = 0
+        var unreadableCount = 0
+        var pidReuseResets = 0
+        var selfCPU: Double = 0
+        var selfMemory: UInt64 = 0
+        let wallNow = Date().timeIntervalSince1970
+
+        for i in 0..<Int(actualCount) {
+            let pid = pids[i]
+            if pid <= 0 { continue }
+
+            var bsdInfo = proc_bsdinfo()
+            let bsdSize = Int32(MemoryLayout<proc_bsdinfo>.stride)
+            let bsdRead = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, bsdSize)
+            if bsdRead != bsdSize {
+                unreadableCount += 1
+                continue
+            }
+
+            let ppid = Int32(bsdInfo.pbi_ppid)
+            let uid = bsdInfo.pbi_uid
+            let rawNameLong = Self.cTupleToString(bsdInfo.pbi_name)
+            let rawNameShort = Self.cTupleToString(bsdInfo.pbi_comm)
+            let rawName = rawNameLong.isEmpty ? rawNameShort : rawNameLong
+
+            // Executable path
+            var execPath = ""
+            let pathLen = proc_pidpath(pid, &pathBuffer, UInt32(pathBufferSize))
+            if pathLen > 0 {
+                execPath = String(cString: pathBuffer)
+            }
+
+            // Task info (CPU fallback + thread count + RSS fallback)
+            var taskInfo = proc_taskinfo()
+            let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)
+            let hasTaskInfo = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &taskInfo, taskSize) == taskSize
+
+            // Resource usage V2 (physical memory footprint + disk I/O + wakeups)
+            var usage = rusage_info_v2()
+            let rusageOK = withUnsafeMutablePointer(to: &usage) { ptr -> Int32 in
+                ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rebound in
+                    proc_pid_rusage(pid, RUSAGE_INFO_V2, rebound)
+                }
+            } == 0
+
+            if !rusageOK && !hasTaskInfo {
+                unreadableCount += 1
+            }
+
+            let cpuTicks: UInt64
+            let memoryBytes: UInt64
+            let diskReadBytes: UInt64
+            let diskWriteBytes: UInt64
+            let wakeups: UInt64
+            let threads: Int
+
+            if rusageOK {
+                cpuTicks = usage.ri_user_time &+ usage.ri_system_time
+                memoryBytes = usage.ri_phys_footprint > 0
+                    ? usage.ri_phys_footprint
+                    : (hasTaskInfo ? taskInfo.pti_resident_size : 0)
+                diskReadBytes = usage.ri_diskio_bytesread
+                diskWriteBytes = usage.ri_diskio_byteswritten
+                wakeups = usage.ri_pkg_idle_wkups &+ usage.ri_interrupt_wkups
+            } else {
+                cpuTicks = hasTaskInfo ? (taskInfo.pti_total_user &+ taskInfo.pti_total_system) : 0
+                memoryBytes = hasTaskInfo ? taskInfo.pti_resident_size : 0
+                diskReadBytes = 0
+                diskWriteBytes = 0
+                wakeups = 0
+            }
+            threads = hasTaskInfo ? Int(taskInfo.pti_threadnum) : 0
+
+            let identity = ProcessIdentity(
+                pid: pid,
+                startTimeSec: bsdInfo.pbi_start_tvsec,
+                startTimeUSec: bsdInfo.pbi_start_tvusec
+            )
+            let cpuTotalNs = Double(cpuTicks) * Double(timebaseNumer) / Double(timebaseDenom)
+
+            let delta = TelemetryMath.computeProcessDelta(
+                previous: prevProcSamples[pid],
+                currentIdentity: identity,
+                currentCPUTotalNs: cpuTotalNs,
+                currentDiskReadBytes: diskReadBytes,
+                currentDiskWriteBytes: diskWriteBytes,
+                currentWakeups: wakeups,
+                nowMonotonic: nowMono
+            )
+            if delta.wasResetForPIDReuse {
+                pidReuseResets += 1
+            }
+
+            newPrevSamples[pid] = ProcessDeltaState(
+                identity: identity,
+                cpuTotalNs: cpuTotalNs,
+                diskReadBytes: diskReadBytes,
+                diskWriteBytes: diskWriteBytes,
+                wakeups: wakeups,
+                monotonicTimestamp: nowMono
+            )
+
+            let cpuPercent = delta.cpuPercent
+            let readRate = delta.diskReadBytesPerSec
+            let writeRate = delta.diskWriteBytesPerSec
+            let wakeupsPerSec = delta.wakeupsPerSec
+
+            if pid == ownPID {
+                selfCPU = cpuPercent
+                selfMemory = memoryBytes
+            }
+
+            totalReadRate += readRate
+            totalWriteRate += writeRate
+
+            // Relative energy score inspired by CPU + wakeups
+            let energyScore = max(0, cpuPercent + (wakeupsPerSec * 0.08))
+
+            let runMeta = runningMap[pid]
+            let bundleURL = ProcessCatalog.extractAppBundleURL(from: execPath) ?? runMeta?.bundleURL
+            let isProtected = ProcessCatalog.isProtectedSystem(name: rawName, path: execPath, pid: pid)
+            let isRegularGUI = runMeta?.isRegularApp ?? false
+
+            let category = ProcessCatalog.classifyCategory(
+                name: rawName,
+                path: execPath,
+                uid: uid,
+                isRegularGUIApp: isRegularGUI,
+                isProtected: isProtected
+            )
+
+            let displayName = ProcessCatalog.friendlyDisplayName(
+                rawName: rawName,
+                bundleURL: bundleURL,
+                runningAppName: runMeta?.localizedName
+            )
+
+            let groupKey: String
+            if let bundleURL = bundleURL {
+                groupKey = "bundle:\(bundleURL.path)"
+            } else {
+                groupKey = "pid:\(pid)"
+            }
+
+            let startSec = TimeInterval(bsdInfo.pbi_start_tvsec)
+            let elapsed = startSec > 0 ? max(0, wallNow - startSec) : 0
+
+            let explanation = ProcessCatalog.explanation(
+                for: rawName,
+                displayName: displayName,
+                category: category,
+                isProtected: isProtected
+            )
+
+            entries.append(
+                ProcessEntry(
+                    pid: pid,
+                    ppid: ppid,
+                    uid: uid,
+                    name: rawName,
+                    displayName: displayName,
+                    groupKey: groupKey,
+                    bundleId: runMeta?.bundleId,
+                    executablePath: execPath,
+                    bundleURL: bundleURL,
+                    category: category,
+                    cpuPercent: cpuPercent,
+                    memoryBytes: memoryBytes,
+                    diskReadBytesPerSec: readRate,
+                    diskWriteBytesPerSec: writeRate,
+                    threads: threads,
+                    wakeupsPerSec: wakeupsPerSec,
+                    energyScore: energyScore,
+                    isProtectedSystem: isProtected,
+                    isCurrentUser: uid == currentUID,
+                    isOwnedByRoot: uid == 0,
+                    isRegularGUIApp: isRegularGUI,
+                    plainExplanation: explanation,
+                    elapsedSeconds: elapsed
+                )
+            )
+        }
+
+        prevProcSamples = newPrevSamples
+        return (entries, totalReadRate, totalWriteRate, unreadableCount, pidReuseResets, selfCPU, selfMemory)
+    }
+
+    // MARK: - Grouping, Health & Advisor
+
+    static func buildGroupedApps(from entries: [ProcessEntry]) -> [GroupedAppEntry] {
+        let groupedDict = Dictionary(grouping: entries, by: { $0.groupKey })
+        var results: [GroupedAppEntry] = []
+        results.reserveCapacity(groupedDict.count)
+
+        for (key, group) in groupedDict {
+            guard !group.isEmpty else { continue }
+            // Prefer regular GUI app or shallowest parent PID as primary
+            let sortedForPrimary = group.sorted { a, b in
+                if a.isRegularGUIApp != b.isRegularGUIApp { return a.isRegularGUIApp }
+                if a.executablePath.contains("Helper") != b.executablePath.contains("Helper") {
+                    return !a.executablePath.contains("Helper")
+                }
+                return a.memoryBytes > b.memoryBytes
+            }
+            let primary = sortedForPrimary[0]
+            let sortedByMem = group.sorted { $0.memoryBytes > $1.memoryBytes }
+
+            let totalCPU = group.reduce(0.0) { $0 + $1.cpuPercent }
+            let totalMem = group.reduce(UInt64(0)) { $0 &+ $1.memoryBytes }
+            let totalDisk = group.reduce(0.0) { $0 + $1.totalDiskBytesPerSec }
+            let totalEnergy = group.reduce(0.0) { $0 + $1.energyScore }
+            let totalThreads = group.reduce(0) { $0 + $1.threads }
+            let anyProtected = group.contains { $0.isProtectedSystem }
+            let allCurrentUser = group.allSatisfy { $0.isCurrentUser }
+            let anyRoot = group.contains { $0.isOwnedByRoot }
+            let anyGUI = group.contains { $0.isRegularGUIApp }
+            let category: ProcessCategory = anyGUI
+                ? (primary.category == .system ? .system : .apps)
+                : primary.category
+
+            let explanation: String
+            if group.count > 1 && category == .apps {
+                explanation = "\(primary.plainExplanation) Combining \(group.count) tasks (main app + \(group.count - 1) helper\(group.count - 1 == 1 ? "" : "s"))."
+            } else {
+                explanation = primary.plainExplanation
+            }
+
+            results.append(
+                GroupedAppEntry(
+                    id: key,
+                    displayName: primary.displayName,
+                    primaryPID: primary.pid,
+                    bundleId: primary.bundleId,
+                    bundleURL: primary.bundleURL,
+                    executablePath: primary.executablePath,
+                    category: category,
+                    processes: sortedByMem,
+                    totalCPUPercent: totalCPU,
+                    totalMemoryBytes: totalMem,
+                    totalDiskBytesPerSec: totalDisk,
+                    totalEnergyScore: totalEnergy,
+                    totalThreads: totalThreads,
+                    isProtectedSystem: anyProtected,
+                    isCurrentUser: allCurrentUser,
+                    isOwnedByRoot: anyRoot,
+                    isRegularGUIApp: anyGUI,
+                    plainExplanation: explanation,
+                    isGrouped: group.count > 1
+                )
+            )
+        }
+
+        return results.sorted { $0.totalMemoryBytes > $1.totalMemoryBytes }
+    }
+
+    private static func computeHealthVerdict(
+        snapshot: SystemSnapshot,
+        topGrouped: [GroupedAppEntry]
+    ) -> (level: HealthLevel, headline: String, detail: String) {
+        let cpuLevel: HealthLevel = snapshot.totalCPUPercent >= 80 ? .heavy : (snapshot.totalCPUPercent >= 55 ? .busy : .calm)
+        let diskLowLevel: HealthLevel = snapshot.diskFreeBytes < 10_000_000_000 ? .heavy : (snapshot.diskFreeBytes < 20_000_000_000 ? .busy : .calm)
+        let level = max(cpuLevel, max(snapshot.memoryPressure, max(snapshot.thermalLevel, diskLowLevel)))
+
+        let topMemApp = topGrouped.first(where: { $0.category == .apps }) ?? topGrouped.first
+        let topCPUApp = topGrouped.max(by: { $0.totalCPUPercent < $1.totalCPUPercent })
+
+        switch level {
+        case .calm:
+            if let app = topMemApp {
+                return (
+                    .calm,
+                    "Your Mac is running smoothly",
+                    "Plenty of headroom right now. \(app.displayName) is using the most memory, which is totally normal."
+                )
+            }
+            return (.calm, "Your Mac is running smoothly", "Processor Power, Active Memory, and temperature all look healthy.")
+
+        case .busy:
+            if snapshot.memoryPressure == .busy, let app = topMemApp {
+                return (
+                    .busy,
+                    "Your Mac is getting busy with memory",
+                    "\(app.displayName) is holding the largest share of Active Memory. Closing unused tabs or apps can free breathing room."
+                )
+            }
+            if let app = topCPUApp, app.totalCPUPercent >= 25 {
+                return (
+                    .busy,
+                    "Your Mac is working fairly hard",
+                    "\(app.displayName) is using the most Processor Power right now. Totally normal for calls, exports, or updates."
+                )
+            }
+            if diskLowLevel == .busy {
+                return (
+                    .busy,
+                    "Your storage is getting snug",
+                    "Less than 20 GB is free on your main drive. Keeping 15–20 GB free helps macOS stay snappy."
+                )
+            }
+            return (.busy, "Your Mac is moderately busy", "A background job or warm temperature is keeping things active.")
+
+        case .heavy:
+            if snapshot.memoryPressure == .heavy, let app = topMemApp {
+                return (
+                    .heavy,
+                    "Memory is tight — your Mac may feel slow",
+                    "\(app.displayName) is using the most memory right now. Open Advisor to safely free up space."
+                )
+            }
+            if snapshot.totalCPUPercent >= 80, let app = topCPUApp {
+                return (
+                    .heavy,
+                    "Heavy workload detected",
+                    "\(app.displayName) is pushing your processor hard. Fans may spin up until the task finishes or closes."
+                )
+            }
+            if snapshot.thermalLevel == .heavy {
+                return (
+                    .heavy,
+                    "Your Mac is running very warm",
+                    "macOS may slow down briefly to cool itself. Clear vents and close heavy apps you do not need."
+                )
+            }
+            return (
+                .heavy,
+                "Free disk space is very low",
+                "Less than 10 GB remains on your main drive. Removing large old downloads or videos will help right away."
+            )
+        }
+    }
+
+    static func buildRootCauses(
+        snapshot: SystemSnapshot,
+        grouped: [GroupedAppEntry],
+        profiles: [String: AppBehaviorProfile]
+    ) -> [RootCauseAssessment] {
+        var list: [RootCauseAssessment] = []
+
+        if snapshot.isCalibrating {
+            return [
+                RootCauseAssessment(
+                    title: "Calibrating your first baseline",
+                    severityRank: 0,
+                    confidence: "Low",
+                    durationLabel: "Just started",
+                    evidence: "Collecting delta counters on tick 1.",
+                    explanation: "ClearTask waits for one full interval before blaming any app.",
+                    suggestion: "Wait 2 seconds for live findings to appear.",
+                    relatedAppName: nil,
+                    relatedPID: nil,
+                    isProtected: true,
+                    helpKey: "explain.root_cause"
+                )
+            ]
+        }
+
+        // 1. Sustained or unusual CPU culprit
+        if let topCPU = grouped.max(by: { $0.totalCPUPercent < $1.totalCPUPercent }), topCPU.totalCPUPercent >= 35 {
+            let prof = profiles[topCPU.id]
+            let sustained = prof?.sustainedHighCPUSamples ?? 0
+            let isKernel = topCPU.displayName.lowercased().contains("kernel_task")
+            let severity = (snapshot.totalCPUPercent >= 80 || topCPU.totalCPUPercent >= 150 || sustained >= 10) ? 2 : 1
+            let confidence = sustained >= 6 ? "High" : (sustained >= 2 ? "Medium" : "Low")
+            let duration = sustained >= 30 ? "Sustained (1m+)" : (sustained >= 6 ? "Ongoing (15s+)" : "Brief spike")
+            let avgText = prof.map { String(format: "%.0f%% avg", $0.averageCPUPercent) } ?? "first seen"
+            let helperNote = topCPU.helperCount > 0 ? " (including \(topCPU.helperCount) helpers)" : ""
+
+            let suggestion = isKernel
+                ? "Leave kernel_task alone — check Mac vents, unplug hot hubs, or close heavy apps."
+                : (topCPU.isProtectedSystem
+                    ? "Core macOS service (e.g., Spotlight/backup). Usually finishes on its own."
+                    : (sustained >= 6
+                        ? "If you aren't actively using \(topCPU.displayName), try Quit Gently and watch Before-and-After Verification."
+                        : "Looks brief so far — wait ~30s before closing anything."))
+
+            list.append(
+                RootCauseAssessment(
+                    title: "Processor Power: \(topCPU.displayName)\(helperNote)",
+                    severityRank: severity,
+                    confidence: confidence,
+                    durationLabel: duration,
+                    evidence: String(format: "Now %.0f%% CPU • %@ • %d sample(s) recorded", topCPU.totalCPUPercent, avgText, prof?.sampleCount ?? 1),
+                    explanation: topCPU.plainExplanation,
+                    suggestion: suggestion,
+                    relatedAppName: topCPU.displayName,
+                    relatedPID: topCPU.primaryPID,
+                    isProtected: topCPU.isProtectedSystem,
+                    helpKey: "explain.root_cause"
+                )
+            )
+        }
+
+        // 2. Memory Pressure + Swap
+        if snapshot.memoryPressure != .calm || snapshot.swapUsedBytes > 2_000_000_000 {
+            let topMem = grouped.first(where: { $0.category == .apps && !$0.isProtectedSystem }) ?? grouped.first
+            let swapText = ByteFormatter.formatBytes(snapshot.swapUsedBytes, mode: .auto)
+            let severity = snapshot.memoryPressure == .heavy ? 2 : 1
+            list.append(
+                RootCauseAssessment(
+                    title: "Memory Pressure is \(snapshot.memoryPressure == .heavy ? "Red (High)" : (snapshot.memoryPressure == .busy ? "Yellow (Tight)" : "Normal with Swap"))",
+                    severityRank: severity,
+                    confidence: snapshot.memoryPressure == .calm ? "Medium" : "High",
+                    durationLabel: "Live kernel signal",
+                    evidence: String(format: "Memory %.0f%% used • Swap: %@", snapshot.memoryUsedPercent, swapText),
+                    explanation: "When fast memory fills up, macOS borrows SSD Swap space, which can cause beachballs.",
+                    suggestion: topMem != nil
+                        ? "Close unused tabs or gently quit \(topMem!.displayName), then watch the 90-second Verification check."
+                        : "Close unused apps to reduce Swap usage.",
+                    relatedAppName: topMem?.displayName,
+                    relatedPID: topMem?.primaryPID,
+                    isProtected: topMem?.isProtectedSystem ?? true,
+                    helpKey: "metric.memory"
+                )
+            )
+        }
+
+        // 3. Thermal state
+        if snapshot.thermalState != .nominal {
+            list.append(
+                RootCauseAssessment(
+                    title: "Thermal State: \(snapshot.thermalLabel)",
+                    severityRank: snapshot.thermalLevel == .heavy ? 2 : 1,
+                    confidence: "High",
+                    durationLabel: "Live macOS API",
+                    evidence: "Apple ProcessInfo.thermalState = \(snapshot.thermalLabel)",
+                    explanation: "Warm Macs temporarily reduce speed to protect battery and chip health.",
+                    suggestion: "Set your Mac on a hard desk, keep vents clear, and pause heavy exports.",
+                    relatedAppName: nil,
+                    relatedPID: nil,
+                    isProtected: true,
+                    helpKey: "metric.thermal"
+                )
+            )
+        }
+
+        // 4. Unusual apps compared to their OWN rolling history
+        for g in grouped where !(g.isProtectedSystem) {
+            if let prof = profiles[g.id], prof.isUnusualNow, let reason = prof.unusualReason {
+                // Avoid duplicating top CPU card with identical app if already listed above
+                if list.contains(where: { $0.relatedAppName == g.displayName }) { continue }
+                list.append(
+                    RootCauseAssessment(
+                        title: "Unusual Change: \(g.displayName)",
+                        severityRank: 1,
+                        confidence: prof.sampleCount >= 12 ? "High" : "Medium",
+                        durationLabel: "vs. own history",
+                        evidence: "\(reason) (\(prof.sampleCount) samples)",
+                        explanation: g.plainExplanation,
+                        suggestion: "Inspect \(g.displayName)'s App Profile in Apps & Tasks before deciding to close it.",
+                        relatedAppName: g.displayName,
+                        relatedPID: g.primaryPID,
+                        isProtected: g.isProtectedSystem,
+                        helpKey: "apps.profile"
+                    )
+                )
+                if list.count >= 6 { break }
+            }
+        }
+
+        // 5. Low storage
+        if snapshot.diskFreeBytes < 20_000_000_000 {
+            let freeText = ByteFormatter.formatDiskGB(snapshot.diskFreeBytes)
+            list.append(
+                RootCauseAssessment(
+                    title: "Low Free Storage (\(freeText) left)",
+                    severityRank: snapshot.diskFreeBytes < 10_000_000_000 ? 2 : 1,
+                    confidence: "High",
+                    durationLabel: "APFS capacity",
+                    evidence: "Only \(freeText) available on main drive.",
+                    explanation: "macOS needs free disk space for Swap overflow and updates.",
+                    suggestion: "Keep 15–20 GB free by clearing old installers, downloads, or large unused videos.",
+                    relatedAppName: nil,
+                    relatedPID: nil,
+                    isProtected: true,
+                    helpKey: "metric.storage"
+                )
+            )
+        }
+
+        if list.isEmpty {
+            list.append(
+                RootCauseAssessment(
+                    title: "No performance bottleneck detected",
+                    severityRank: 0,
+                    confidence: "High",
+                    durationLabel: "Right now",
+                    evidence: String(format: "CPU %.0f%% • Memory Pressure Green • Thermal Cool", snapshot.totalCPUPercent),
+                    explanation: "Everything looks calm and well within normal macOS limits.",
+                    suggestion: "Nothing needs to be closed.",
+                    relatedAppName: nil,
+                    relatedPID: nil,
+                    isProtected: true,
+                    helpKey: "explain.score"
+                )
+            )
+        }
+
+        return list.sorted { $0.severityRank > $1.severityRank }
+    }
+
+    static func buildAdvisorFindings(
+        snapshot: SystemSnapshot,
+        grouped: [GroupedAppEntry]
+    ) -> [AdvisorFinding] {
+        var list: [AdvisorFinding] = []
+
+        // 1. CPU Check
+        if let topCPU = grouped.max(by: { $0.totalCPUPercent < $1.totalCPUPercent }), topCPU.totalCPUPercent >= 35 {
+            let level: HealthLevel = snapshot.totalCPUPercent >= 80 || topCPU.totalCPUPercent >= 150 ? .heavy : .busy
+            let pctText = String(format: "%.0f%%", topCPU.totalCPUPercent)
+            let isKernel = topCPU.displayName.lowercased().contains("kernel_task")
+            let suggestion = isKernel
+                ? "Do NOT quit kernel_task. Check airflow/vents, unplug warm hubs, or pause heavy video/rendering apps."
+                : (topCPU.isProtectedSystem
+                    ? "This is a core macOS service (like Spotlight or backup). Usually settles down within a few minutes."
+                    : "If you are not actively using \(topCPU.displayName), try Quit Gently in Apps & Tasks.")
+            list.append(
+                AdvisorFinding(
+                    title: "Top Processor User: \(topCPU.displayName) (\(pctText))",
+                    level: level,
+                    explanation: topCPU.plainExplanation,
+                    suggestion: suggestion,
+                    relatedAppName: topCPU.displayName,
+                    helpKey: "metric.cpu"
+                )
+            )
+        }
+
+        // 2. Memory Pressure & Swap
+        if snapshot.memoryPressure != .calm || snapshot.swapUsedBytes > 2_000_000_000 {
+            let topMem = grouped.first(where: { $0.category == .apps }) ?? grouped.first
+            let swapText = ByteFormatter.formatBytes(snapshot.swapUsedBytes, mode: .auto)
+            list.append(
+                AdvisorFinding(
+                    title: "Memory Pressure is \(snapshot.memoryPressure == .heavy ? "Red (High)" : (snapshot.memoryPressure == .busy ? "Yellow (Tight)" : "Normal with Swap"))",
+                    level: snapshot.memoryPressure == .calm ? .busy : snapshot.memoryPressure,
+                    explanation: "macOS is currently using \(swapText) of Swap (overflow space on your SSD).",
+                    suggestion: topMem != nil
+                        ? "Close unused tabs or gently quit \(topMem!.displayName) to lower pressure."
+                        : "Close unused apps to reduce Swap usage.",
+                    relatedAppName: topMem?.displayName,
+                    helpKey: "metric.memory"
+                )
+            )
+        }
+
+        // 3. Battery Power Drain
+        if snapshot.hasBattery && !snapshot.isOnACPower {
+            if let topEnergy = grouped.first(where: { !$0.isProtectedSystem && $0.totalEnergyScore >= 25 }) {
+                list.append(
+                    AdvisorFinding(
+                        title: "Battery Tip: \(topEnergy.displayName) is draining power",
+                        level: topEnergy.totalEnergyScore >= 70 ? .heavy : .busy,
+                        explanation: "While unplugged, background activity and wake-ups shorten battery runtime.",
+                        suggestion: "If you do not need \(topEnergy.displayName) right now, quitting it can extend battery life.",
+                        relatedAppName: topEnergy.displayName,
+                        helpKey: "metric.energy"
+                    )
+                )
+            }
+        }
+
+        // 4. Thermal Check
+        if snapshot.thermalState != .nominal {
+            list.append(
+                AdvisorFinding(
+                    title: "Temperature State: \(snapshot.thermalLabel)",
+                    level: snapshot.thermalLevel,
+                    explanation: "When a Mac gets warm, macOS temporarily trims speed to protect hardware.",
+                    suggestion: "Place your Mac on a hard flat desk, keep vents clear, and close heavy background exports.",
+                    relatedAppName: nil,
+                    helpKey: "metric.thermal"
+                )
+            )
+        }
+
+        // 5. Disk Activity
+        if let topDisk = grouped.max(by: { $0.totalDiskBytesPerSec < $1.totalDiskBytesPerSec }),
+           topDisk.totalDiskBytesPerSec > 40_000_000 {
+            let speed = ByteFormatter.formatRate(topDisk.totalDiskBytesPerSec)
+            list.append(
+                AdvisorFinding(
+                    title: "Heavy Disk Activity: \(topDisk.displayName) (\(speed))",
+                    level: .busy,
+                    explanation: "Heavy reading or writing can temporarily make opening apps feel slightly slower.",
+                    suggestion: "Normal during backups, large copies, or app installs — let it finish cleanly before restarting.",
+                    relatedAppName: topDisk.displayName,
+                    helpKey: "metric.disk_net"
+                )
+            )
+        }
+
+        // 6. Low Storage
+        if snapshot.diskFreeBytes < 20_000_000_000 {
+            let freeText = ByteFormatter.formatBytes(snapshot.diskFreeBytes, mode: .gigabytes)
+            list.append(
+                AdvisorFinding(
+                    title: "Low Free Storage (\(freeText) left)",
+                    level: snapshot.diskFreeBytes < 10_000_000_000 ? .heavy : .busy,
+                    explanation: "macOS needs free drive space for temporary Swap memory and updates.",
+                    suggestion: "Aim for at least 15–20 GB free by clearing old installers, downloads, or unneeded videos.",
+                    relatedAppName: nil,
+                    helpKey: "metric.storage"
+                )
+            )
+        }
+
+        // 7. Long Uptime
+        if snapshot.uptimeSeconds > 14 * 24 * 3600 {
+            let days = Int(snapshot.uptimeSeconds / 86400)
+            list.append(
+                AdvisorFinding(
+                    title: "Your Mac hasn't restarted in \(days) days",
+                    level: .busy,
+                    explanation: "Long uptime lets small background memory leftovers build up over time.",
+                    suggestion: "Save your open work and restart via Apple menu → Restart when convenient.",
+                    relatedAppName: nil,
+                    helpKey: "metric.uptime"
+                )
+            )
+        }
+
+        if list.isEmpty {
+            list.append(
+                AdvisorFinding(
+                    title: "Nothing looks wrong right now",
+                    level: .calm,
+                    explanation: "CPU, Memory Pressure, Disk Space, Temperature, and Power all look healthy.",
+                    suggestion: "You are all set — no apps need to be closed.",
+                    relatedAppName: nil,
+                    helpKey: "metric.health"
+                )
+            )
+        }
+
+        return list.sorted { $0.level > $1.level }
+    }
+
+    // MARK: - Safe Actions
+
+    func quitGently(pid: Int32, displayName: String, isProtected: Bool) -> ProcessActionResult {
+        if isProtected {
+            return .needsAdminOrProtected(
+                "\(displayName) is a protected macOS system service. ClearTask blocked quitting it to keep your Mac stable."
+            )
+        }
+        if let app = NSRunningApplication(processIdentifier: pid) {
+            if app.terminate() {
+                startVerification(appName: displayName, actionLabel: "Quit Gently")
+                setBanner("Asked \(displayName) to quit gently — watching for 90s to verify improvement.", isWarning: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
+                return .success("Sent gentle Quit request to \(displayName).")
+            }
+        }
+        if kill(pid, SIGTERM) == 0 {
+            startVerification(appName: displayName, actionLabel: "Quit Gently")
+            setBanner("Sent a polite stop request (SIGTERM) to \(displayName) — watching for 90s.", isWarning: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.refreshNow() }
+            return .success("Sent polite stop request to \(displayName).")
+        } else {
+            let err = errno
+            if err == EPERM {
+                return .needsAdminOrProtected(
+                    "macOS blocked quitting \(displayName) because it belongs to another user or admin (root)."
+                )
+            }
+            return .failure("Could not quit \(displayName) (error \(err)). It may have already closed.")
+        }
+    }
+
+    func forceQuit(pid: Int32, displayName: String, isProtected: Bool) -> ProcessActionResult {
+        if isProtected {
+            return .needsAdminOrProtected(
+                "\(displayName) is required by macOS. Even with admin access, System Integrity Protection guards core services."
+            )
+        }
+        if let app = NSRunningApplication(processIdentifier: pid) {
+            if app.forceTerminate() {
+                startVerification(appName: displayName, actionLabel: "Force Quit")
+                setBanner("Force-quit \(displayName) — watching for 90s to verify if performance improved.", isWarning: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
+                return .success("Force-quit \(displayName).")
+            }
+        }
+        if kill(pid, SIGKILL) == 0 {
+            startVerification(appName: displayName, actionLabel: "Force Quit")
+            setBanner("Force-quit \(displayName) — watching for 90s to verify if performance improved.", isWarning: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refreshNow() }
+            return .success("Force-quit \(displayName).")
+        } else {
+            let err = errno
+            if err == EPERM {
+                return .needsAdminOrProtected(
+                    "macOS blocked Force Quit for \(displayName). Standard apps cannot stop root or SIP-protected processes."
+                )
+            }
+            return .failure("Could not force-quit \(displayName) (error \(err)). It may have already closed.")
+        }
+    }
+
+    func openApp(bundleURL: URL?, pid: Int32) {
+        if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular {
+            app.activate(options: [.activateIgnoringOtherApps])
+            return
+        }
+        if let url = bundleURL {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        }
+    }
+
+    func revealInFinder(path: String, bundleURL: URL?) {
+        let targetURL = bundleURL ?? (path.isEmpty ? nil : URL(fileURLWithPath: path))
+        guard let url = targetURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func copyDetails(for group: GroupedAppEntry, unitMode: MemoryUnitMode) {
+        let mem = ByteFormatter.formatBytes(group.totalMemoryBytes, mode: unitMode)
+        let cpu = String(format: "%.1f%%", group.totalCPUPercent)
+        let disk = ByteFormatter.formatRate(group.totalDiskBytesPerSec)
+        let text = """
+        App: \(group.displayName)
+        Category: \(group.category.rawValue)
+        Primary PID: \(group.primaryPID)\(group.helperCount > 0 ? " (+\(group.helperCount) helpers)" : "")
+        Active Memory: \(mem)
+        Processor Power: \(cpu)
+        Disk Speed: \(disk)
+        Protected System: \(group.isProtectedSystem ? "Yes" : "No")
+        Path: \(group.bundleURL?.path ?? group.executablePath)
+        What it does: \(group.plainExplanation)
+        """
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        setBanner("Copied details for \(group.displayName) to clipboard.", isWarning: false)
+    }
+
+    func copyDetails(for proc: ProcessEntry, unitMode: MemoryUnitMode) {
+        let mem = ByteFormatter.formatBytes(proc.memoryBytes, mode: unitMode)
+        let cpu = String(format: "%.1f%%", proc.cpuPercent)
+        let text = """
+        Process: \(proc.displayName) (\(proc.name))
+        PID: \(proc.pid) | Parent PID: \(proc.ppid) | UID: \(proc.uid)
+        Active Memory: \(mem)
+        Processor Power: \(cpu)
+        Threads: \(proc.threads)
+        Path: \(proc.executablePath)
+        What it does: \(proc.plainExplanation)
+        """
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        setBanner("Copied details for \(proc.displayName) (PID \(proc.pid)).", isWarning: false)
+    }
+
+    func openLoginItemsSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openNotificationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func setBanner(_ message: String, isWarning: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            self?.lastActionBanner = (message, isWarning)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+                if self?.lastActionBanner?.message == message {
+                    self?.lastActionBanner = nil
+                }
+            }
+        }
+    }
+
+    // MARK: - Low-level Sysctl / Disk / Battery Helpers
+
+    private static func readSysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buf = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &buf, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buf)
+    }
+
+    private static func readSysctlUInt64(_ name: String) -> UInt64? {
+        var value: UInt64 = 0
+        var size = MemoryLayout<UInt64>.stride
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+        return value
+    }
+
+    private static func readKernelMemoryPressureLevel() -> Int32? {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.stride
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
+            return nil
+        }
+        return level
+    }
+
+    private static func readSwapUsage() -> (used: UInt64, total: UInt64) {
+        var swap = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.stride
+        guard sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0 else {
+            return (0, 0)
+        }
+        return (swap.xsu_used, swap.xsu_total)
+    }
+
+    private static func readLoadAverage1m() -> Double {
+        var load = loadavg()
+        var size = MemoryLayout<loadavg>.stride
+        guard sysctlbyname("vm.loadavg", &load, &size, nil, 0) == 0, load.fscale > 0 else {
+            return 0
+        }
+        return Double(load.ldavg.0) / Double(load.fscale)
+    }
+
+    private static func readSystemUptimeSeconds() -> TimeInterval {
+        var boot = timeval()
+        var size = MemoryLayout<timeval>.stride
+        guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0 else {
+            return ProcessInfo.processInfo.systemUptime
+        }
+        let now = Date().timeIntervalSince1970
+        let bootTime = TimeInterval(boot.tv_sec) + (TimeInterval(boot.tv_usec) / 1_000_000.0)
+        return max(0, now - bootTime)
+    }
+
+    private static func readRootDiskSpace() -> (free: UInt64, total: UInt64) {
+        let rootURL = URL(fileURLWithPath: "/")
+        let keys: Set<URLResourceKey> = [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ]
+        if let vals = try? rootURL.resourceValues(forKeys: keys) {
+            let total = UInt64(max(0, vals.volumeTotalCapacity ?? 0))
+            let freeImportant = vals.volumeAvailableCapacityForImportantUsage ?? Int64(vals.volumeAvailableCapacity ?? 0)
+            return (UInt64(max(0, freeImportant)), total)
+        }
+        return (0, 0)
+    }
+
+    private static func readBatteryStatus() -> (hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool) {
+        guard let infoRef = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let listRef = IOPSCopyPowerSourcesList(infoRef)?.takeRetainedValue() as? [CFTypeRef] else {
+            return (false, 100, false, true)
+        }
+
+        for ps in listRef {
+            guard let desc = IOPSGetPowerSourceDescription(infoRef, ps)?.takeUnretainedValue() as? [String: Any] else {
+                continue
+            }
+            let type = desc[kIOPSTypeKey as String] as? String
+            if type == kIOPSInternalBatteryType as String {
+                let current = desc[kIOPSCurrentCapacityKey as String] as? Int ?? 0
+                let maxCap = max(1, desc[kIOPSMaxCapacityKey as String] as? Int ?? 100)
+                let percent = min(100, max(0, Int((Double(current) / Double(maxCap)) * 100.0)))
+                let isCharging = desc[kIOPSIsChargingKey as String] as? Bool ?? false
+                let state = desc[kIOPSPowerSourceStateKey as String] as? String ?? kIOPSACPowerValue as String
+                let isOnAC = state == (kIOPSACPowerValue as String)
+                return (true, percent, isCharging, isOnAC)
+            }
+        }
+        return (false, 100, false, true)
+    }
+
+    private static func cTupleToString<T>(_ tuple: T) -> String {
+        withUnsafeBytes(of: tuple) { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var len = 0
+            while len < bytes.count && bytes[len] != 0 {
+                len += 1
+            }
+            return String(decoding: bytes.prefix(len), as: UTF8.self)
+        }
+    }
+}

@@ -1,0 +1,631 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum DiagnosticsSubTab: String, CaseIterable, Identifiable {
+    case check = "6-Step Check"
+    case battery = "Battery"
+    case storage = "Storage"
+    case export = "Export Report"
+
+    var id: String { rawValue }
+}
+
+struct DiagnosticsHubView: View {
+    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var settings: AppSettings
+    let palette: ThemePalette
+
+    @State private var subTab: DiagnosticsSubTab = .check
+    @State private var steps: [DiagnosticCheckStep] = []
+    @State private var batteryDetails = BatteryReader.readDetails()
+    @State private var storageFolders: [StorageFolderSummary] = []
+    @State private var isScanningStorage = false
+    @State private var hasScannedStorage = false
+    @State private var exportFormat: ReportExportFormat = .html
+    @State private var redactPrivacy = true
+    @State private var exportStatusMessage: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                SectionHeaderRow(
+                    "Diagnostics & Reports",
+                    subtitle: "Read-only checks, hardware battery info, folder sizing, and privacy-safe report exports.",
+                    helpKey: "nav.diagnostics",
+                    palette: palette
+                )
+                Picker("", selection: $subTab) {
+                    ForEach(DiagnosticsSubTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 390)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch subTab {
+                    case .check:
+                        sixStepSection
+                    case .battery:
+                        batterySection
+                    case .storage:
+                        storageSection
+                    case .export:
+                        exportSection
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+            }
+        }
+        .background(palette.background)
+        .onAppear {
+            refreshSteps()
+            batteryDetails = BatteryReader.readDetails()
+        }
+    }
+
+    // MARK: - 1. Six-Step Check
+
+    @ViewBuilder
+    private var sixStepSection: some View {
+        ClearCard(palette: palette) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("Guided 6-Step Mac Performance Check")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(palette.primaryText)
+                        HelpButton(topicID: "diag.six_step", size: 14)
+                    }
+                    Text("Checks Processor, Memory & Swap, Storage, Thermal State, Startup helpers, and overall Health Score in one calm pass.")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                }
+                Spacer()
+                Button("Run Full Check") {
+                    refreshSteps()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+
+        ForEach(steps) { step in
+            let level: HealthLevel = step.statusRank == 2 ? .heavy : (step.statusRank == 1 ? .busy : .calm)
+            ClearCard(palette: palette, padding: 13) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: level.symbol)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(level.color)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
+                            Text(step.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(palette.primaryText)
+                            StatusBadge(level: level)
+                            Spacer()
+                        }
+                        Text(step.summary)
+                            .font(.callout)
+                            .foregroundColor(palette.primaryText)
+                        Text(step.evidence)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(palette.secondaryText)
+                        Text("Next step: \(step.advice)")
+                            .font(.caption)
+                            .foregroundColor(.accentColor)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 2. Battery Intelligence
+
+    @ViewBuilder
+    private var batterySection: some View {
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionHeaderRow(
+                        "Measured Battery Hardware Health",
+                        subtitle: batteryDetails.note,
+                        helpKey: "diag.battery",
+                        palette: palette
+                    )
+                    Button("Refresh Battery Info") {
+                        batteryDetails = BatteryReader.readDetails()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if !batteryDetails.hasBattery {
+                    HStack(spacing: 10) {
+                        Image(systemName: "powerplug.fill")
+                            .font(.system(size: 22))
+                            .foregroundColor(.green)
+                        Text("Desktop / AC-powered Mac — no internal battery to track.")
+                            .font(.callout)
+                            .foregroundColor(palette.secondaryText)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        batteryMiniTile("Charge (Measured)", "\(batteryDetails.chargePercent)%", batteryDetails.isCharging ? "Charging" : (batteryDetails.isOnACPower ? "Plugged in" : "On battery"))
+                        batteryMiniTile("Condition", batteryDetails.healthLabel, batteryDetails.conditionPercent.map { "\($0)% of design capacity" } ?? "Limited by macOS")
+                        batteryMiniTile("Cycle Count", batteryDetails.cycleCount.map { "\($0)" } ?? "Unavailable", "Measured via AppleSmartBattery")
+                    }
+                    if let d = batteryDetails.designCapacityMAh, let m = batteryDetails.maxCapacityMAh {
+                        Text("Raw capacities (measured): Current max \(m) mAh vs. Design \(d) mAh.")
+                            .font(.caption)
+                            .foregroundColor(palette.secondaryText)
+                    }
+                }
+            }
+        }
+
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeaderRow(
+                    "Top Apps by Power Drain (Estimate)",
+                    subtitle: "Software estimate based on CPU activity and background wake-ups — NOT an exact watt-meter reading.",
+                    helpKey: "metric.energy",
+                    palette: palette
+                )
+                let topEnergy = Array(
+                    monitor.groupedApps
+                        .filter { !$0.isProtectedSystem }
+                        .sorted { $0.totalEnergyScore > $1.totalEnergyScore }
+                        .prefix(5)
+                )
+                if topEnergy.isEmpty {
+                    Text("Collecting app readings...")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    ForEach(topEnergy) { item in
+                        HStack(spacing: 10) {
+                            AppIconThumbnail(bundleURL: item.bundleURL, category: item.category, size: 22)
+                            Text(item.displayName)
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Spacer()
+                            Text(String(format: "Est. Index %.1f", item.totalEnergyScore))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(item.totalEnergyScore >= 50 ? .orange : palette.secondaryText)
+                        }
+                        if item.id != topEnergy.last?.id {
+                            Divider().opacity(0.4)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 3. Storage Intelligence (Read-Only)
+
+    @ViewBuilder
+    private var storageSection: some View {
+        ClearCard(palette: palette) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("Storage Intelligence (Read-Only)")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(palette.primaryText)
+                        HelpButton(topicID: "diag.storage", size: 14)
+                    }
+                    Text("Runs only when you click Scan My Storage — inspects readable home folders safely without deleting a single file or asking for Full Disk Access.")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                }
+                Spacer()
+                if isScanningStorage {
+                    ProgressView().controlSize(.small)
+                }
+                Button(hasScannedStorage ? "Rescan Folders" : "Scan My Storage") {
+                    runStorageScan()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isScanningStorage)
+            }
+        }
+
+        if hasScannedStorage {
+            let maxBytes = max(1, storageFolders.first?.sizeBytes ?? 1)
+            ForEach(storageFolders) { folder in
+                ClearCard(palette: palette, padding: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            Image(systemName: folder.isCaution ? "folder.badge.questionmark" : "folder.fill")
+                                .foregroundColor(folder.isCaution ? .orange : .accentColor)
+                            Text(folder.displayName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(palette.primaryText)
+                            Text(folder.safetyLabel)
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background((folder.isCaution ? Color.orange : Color.green).opacity(0.14))
+                                .foregroundColor(folder.isCaution ? .orange : .green)
+                                .cornerRadius(5)
+                            if folder.isPartial {
+                                Text("Partial (cap reached)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Text(ByteFormatter.formatBytes(folder.sizeBytes, mode: settings.memoryUnitMode))
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .foregroundColor(palette.primaryText)
+                            Button("Show in Finder") {
+                                monitor.revealInFinder(path: folder.path, bundleURL: nil)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(palette.cardSubtle)
+                                Capsule()
+                                    .fill(folder.isCaution ? Color.orange : Color.accentColor)
+                                    .frame(width: max(4, geo.size.width * CGFloat(Double(folder.sizeBytes) / Double(maxBytes))))
+                            }
+                        }
+                        .frame(height: 5)
+                        Text(folder.plainExplanation)
+                            .font(.caption)
+                            .foregroundColor(palette.secondaryText)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. Diagnostic Report Export
+
+    @ViewBuilder
+    private var exportSection: some View {
+        let previewText = renderCurrentReport()
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeaderRow(
+                    "One-Click Diagnostic Report Export",
+                    subtitle: "Review the live preview below before saving locally.",
+                    helpKey: "diag.export",
+                    palette: palette
+                )
+
+                HStack(spacing: 16) {
+                    Picker("Format:", selection: $exportFormat) {
+                        ForEach(ReportExportFormat.allCases) { f in
+                            Text(f.rawValue).tag(f)
+                        }
+                    }
+                    .frame(width: 240)
+
+                    HStack(spacing: 4) {
+                        Toggle("Hide username & home folder path", isOn: $redactPrivacy)
+                            .toggleStyle(.checkbox)
+                        HelpButton(topicID: "diag.redact", size: 13)
+                    }
+
+                    Spacer()
+
+                    Button("Save Report...") {
+                        saveReport(content: previewText)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                if !exportStatusMessage.isEmpty {
+                    Text(exportStatusMessage)
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+        }
+
+        ClearCard(palette: palette, padding: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Live Preview (\(exportFormat.rawValue) • \(redactPrivacy ? "Privacy Redacted" : "Unredacted"))")
+                    .font(.caption)
+                    .foregroundColor(palette.secondaryText)
+                ScrollView([.vertical, .horizontal]) {
+                    Text(previewText)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(palette.primaryText)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(height: 300)
+                .background(palette.cardSubtle)
+                .cornerRadius(8)
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    @ViewBuilder
+    private func batteryMiniTile(_ title: String, _ value: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundColor(palette.secondaryText)
+            Text(value).font(.system(size: 18, weight: .bold)).foregroundColor(palette.primaryText)
+            Text(subtitle).font(.caption2).foregroundColor(palette.secondaryText)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.cardSubtle)
+        .cornerRadius(9)
+    }
+
+    private func refreshSteps() {
+        let snap = monitor.snapshot
+        let pressureRank = snap.memoryPressure == .heavy ? 2 : (snap.memoryPressure == .busy ? 1 : 0)
+        let thermalRank = snap.thermalLevel == .heavy ? 2 : (snap.thermalLevel == .busy ? 1 : 0)
+        let bgCount = monitor.groupedApps.filter { $0.category == .background }.count
+        let topApp = monitor.groupedApps.first(where: { $0.category == .apps }) ?? monitor.groupedApps.first
+        steps = DiagnosticsEngine.runSixStepCheck(
+            cpuPercent: snap.totalCPUPercent,
+            memoryPressureRank: pressureRank,
+            memoryUsedPercent: snap.memoryUsedPercent,
+            swapUsedBytes: snap.swapUsedBytes,
+            diskFreeBytes: snap.diskFreeBytes,
+            diskTotalBytes: snap.diskTotalBytes,
+            diskBytesPerSec: snap.diskTotalBytesPerSec,
+            thermalRank: thermalRank,
+            thermalLabel: snap.thermalLabel,
+            startupCount: monitor.startupItems.count,
+            backgroundCount: bgCount,
+            topAppName: topApp?.displayName,
+            healthScore: monitor.healthScoreReport.overallScore,
+            verdictLabel: monitor.healthScoreReport.verdictLabel
+        )
+    }
+
+    private func runStorageScan() {
+        isScanningStorage = true
+        DispatchQueue.global(qos: .utility).async {
+            let result = StorageAnalyzer.scanUserFolders()
+            DispatchQueue.main.async {
+                storageFolders = result
+                isScanningStorage = false
+                hasScannedStorage = true
+            }
+        }
+    }
+
+    private func buildReportModel() -> DiagnosticReportModel {
+        let snap = monitor.snapshot
+        let currentSteps = steps.isEmpty ? [] : steps
+        let topLines = Array(monitor.groupedApps.prefix(10)).map { g in
+            DiagnosticAppLine(
+                name: g.displayName,
+                memoryText: ByteFormatter.formatBytes(g.totalMemoryBytes, mode: settings.memoryUnitMode),
+                cpuText: String(format: "%.1f%%", g.totalCPUPercent),
+                category: g.category.rawValue,
+                isProtected: g.isProtectedSystem
+            )
+        }
+        let batterySummary: String
+        if !batteryDetails.hasBattery {
+            batterySummary = "Desktop / Wall Power (AC)"
+        } else {
+            let cycles = batteryDetails.cycleCount.map { ", \($0) cycles" } ?? ""
+            batterySummary = "\(batteryDetails.chargePercent)% (\(batteryDetails.isCharging ? "Charging" : (batteryDetails.isOnACPower ? "AC" : "Battery"))), \(batteryDetails.healthLabel)\(cycles)"
+        }
+        return DiagnosticReportModel(
+            generatedAt: Date(),
+            appVersion: AppInfo.version,
+            buildNumber: AppInfo.buildNumber,
+            architecture: AppInfo.architectureName,
+            macOSVersion: AppInfo.macOSVersionString,
+            hardwareModel: snap.hardwareModel,
+            healthScore: monitor.healthScoreReport.overallScore,
+            verdictLabel: monitor.healthScoreReport.verdictLabel,
+            cpuPercent: snap.totalCPUPercent,
+            memoryUsedPercent: snap.memoryUsedPercent,
+            memoryPressureLabel: snap.memoryPressure.rawValue,
+            swapText: ByteFormatter.formatBytes(snap.swapUsedBytes, mode: .auto),
+            diskFreeGB: Double(snap.diskFreeBytes) / 1_000_000_000.0,
+            diskTotalGB: Double(snap.diskTotalBytes) / 1_000_000_000.0,
+            thermalLabel: snap.thermalLabel,
+            uptimeText: DurationFormatter.format(snap.uptimeSeconds),
+            startupItemCount: monitor.startupItems.count,
+            unreadableProcessCount: snap.unreadableProcessCount,
+            selfOverheadText: String(
+                format: "%.1f%% CPU, %@, %.1f ms/scan",
+                snap.selfCPUPercent,
+                ByteFormatter.formatBytes(snap.selfMemoryBytes, mode: .auto),
+                snap.sampleDurationMs
+            ),
+            batterySummary: batterySummary,
+            steps: currentSteps,
+            topApps: topLines
+        )
+    }
+
+    private func renderCurrentReport() -> String {
+        let model = buildReportModel()
+        let user = NSUserName()
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        switch exportFormat {
+        case .html:
+            return DiagnosticsEngine.renderHTML(model, redact: redactPrivacy, username: user, homeDirectory: home)
+        case .txt:
+            return DiagnosticsEngine.renderTXT(model, redact: redactPrivacy, username: user, homeDirectory: home)
+        case .json:
+            return DiagnosticsEngine.renderJSON(model, redact: redactPrivacy, username: user, homeDirectory: home)
+        }
+    }
+
+    private func saveReport(content: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "ClearTask_Diagnostic_Report_v\(AppInfo.version)_Build\(AppInfo.buildNumber).\(exportFormat.fileExtension)"
+        switch exportFormat {
+        case .html: panel.allowedContentTypes = [.html]
+        case .txt: panel.allowedContentTypes = [.plainText]
+        case .json: panel.allowedContentTypes = [.json]
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                exportStatusMessage = "Saved report locally to \(url.lastPathComponent)"
+            } catch {
+                exportStatusMessage = "Could not save report: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - Privacy & Trust Center View
+
+struct PrivacyTrustView: View {
+    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var alertManager: AlertManager
+    let palette: ThemePalette
+    @State private var copiedCmd = false
+
+    private let offlineCheckCommand = "lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ClearCard(palette: palette, padding: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "lock.shield.fill")
+                                .font(.system(size: 30))
+                                .foregroundColor(.green)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("Privacy & Trust Center")
+                                        .font(.system(size: 20, weight: .bold))
+                                        .foregroundColor(palette.primaryText)
+                                    HelpButton(topicID: "nav.privacy", size: 15)
+                                }
+                                Text("ClearTask is strictly 100% offline. Nothing you run, type, browse, or export leaves your Mac.")
+                                    .font(.callout)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                            Spacer()
+                        }
+
+                        HStack(spacing: 10) {
+                            trustPill("100% Offline", icon: "wifi.slash", color: .green)
+                            trustPill("No Admin Required", icon: "person.badge.shield.checkmark.fill", color: .blue)
+                            trustPill("Zero Cloud Accounts", icon: "icloud.slash.fill", color: .teal)
+                            trustPill("No Telemetry / Ads", icon: "eye.slash.fill", color: .purple)
+                        }
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow("What ClearTask Reads (Locally Only)", helpKey: "nav.privacy", palette: palette)
+                        bullet("CPU, Memory Pressure, Swap, and uptime via Apple's Mach / sysctl APIs.")
+                        bullet("App names, PIDs, memory, disk I/O, and wakeup counts via libproc (standard-user scope only).")
+                        bullet("Physical network interface byte totals via getifaddrs (en0/en1 speed only — never packet contents).")
+                        bullet("Battery charge & AppleSmartBattery cycle/capacity fields via IOKit.")
+                        bullet("Startup .plist metadata in LaunchAgents & LaunchDaemons (read-only).")
+                        bullet("Home folder sizes ONLY when you press Scan My Storage (read-only).")
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow("What ClearTask NEVER Reads or Does", helpKey: "about.permissions", palette: palette)
+                        bullet("Never reads browser history, URLs, passwords, Keychain, emails, or document contents.")
+                        bullet("Never makes internet requests, sends analytics, or connects to any server.")
+                        bullet("Never cleans RAM artificially, deletes files automatically, or auto-kills apps.")
+                        bullet("Never modifies startup items or requests sudo/root privileges.")
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow("Where Data Is Stored & Permissions", helpKey: "about.permissions", palette: palette)
+                        bullet("Preferences: standard local macOS UserDefaults (\(AppInfo.bundleIdentifier)).")
+                        bullet("Charts & App Profiles: temporary RAM only (cleared immediately on Quit or Clear History).")
+                        bullet("Exported Reports: saved strictly where you choose via the macOS Save dialog (redacted by default).")
+                        HStack {
+                            Text("Notification Permission: \(alertManager.permissionLabel)")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Spacer()
+                            Button("Open Notification Settings") {
+                                monitor.openNotificationSettings()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.top, 4)
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeaderRow(
+                            "Verify Offline Operation Yourself",
+                            subtitle: "Run this read-only Terminal command while ClearTask is open. Empty output confirms zero open network sockets.",
+                            helpKey: "privacy.verify",
+                            palette: palette
+                        )
+                        HStack {
+                            Text(offlineCheckCommand)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(palette.primaryText)
+                                .textSelection(.enabled)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(palette.cardSubtle)
+                                .cornerRadius(7)
+                            Button(copiedCmd ? "Copied!" : "Copy Command") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(offlineCheckCommand, forType: .string)
+                                copiedCmd = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { copiedCmd = false }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(palette.background)
+        .onAppear {
+            alertManager.refreshAuthorizationStatus()
+        }
+    }
+
+    @ViewBuilder
+    private func trustPill(_ title: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.caption).foregroundColor(color)
+            Text(title).font(.caption).fontWeight(.semibold).foregroundColor(palette.primaryText)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(color.opacity(0.12))
+        .cornerRadius(999)
+    }
+
+    @ViewBuilder
+    private func bullet(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("•").foregroundColor(.accentColor)
+            Text(text).font(.callout).foregroundColor(palette.secondaryText)
+        }
+    }
+}

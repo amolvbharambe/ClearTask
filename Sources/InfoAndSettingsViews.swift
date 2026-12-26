@@ -1,0 +1,591 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var settings: AppSettings
+    let palette: ThemePalette
+    let onMenuBarToggle: (Bool) -> Void
+
+    @State private var showResetConfirm = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SectionHeaderRow(
+                    "Settings & Preferences",
+                    subtitle: "All changes apply immediately and save privately on this Mac.",
+                    helpKey: "nav.settings",
+                    palette: palette
+                )
+
+                // Appearance / Themes
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionHeaderRow(
+                            "Appearance & Theme",
+                            subtitle: "Includes AMOLED True Black (#000000) for dark rooms and OLED displays.",
+                            helpKey: "setting.theme",
+                            palette: palette
+                        )
+                        HStack(spacing: 10) {
+                            ForEach(AppTheme.allCases) { theme in
+                                Button {
+                                    settings.theme = theme
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(theme == .amoled ? Color.black : (theme == .light ? Color.white : (theme == .dark ? Color.gray : Color.accentColor)))
+                                            .frame(width: 12, height: 12)
+                                            .overlay(Circle().stroke(palette.border, lineWidth: 1))
+                                        Text(theme.rawValue)
+                                            .font(.system(size: 12, weight: settings.theme == theme ? .semibold : .regular))
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(settings.theme == theme ? Color.accentColor.opacity(0.2) : palette.cardSubtle)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(settings.theme == theme ? Color.accentColor : palette.border, lineWidth: 1)
+                                    )
+                                    .cornerRadius(8)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        HStack {
+                            Toggle("Larger Text (Readability Mode — increases dynamic text sizes)", isOn: $settings.largerTextMode)
+                            HelpButton(topicID: "setting.larger_text", size: 13)
+                            Spacer()
+                        }
+                    }
+                }
+
+                // Customize Overview Dashboard
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            SectionHeaderRow(
+                                "Customize Overview Dashboard",
+                                subtitle: "Show, hide, or reorder metric cards and sections (keeps at least 1 card visible).",
+                                helpKey: "setting.dashboard_custom",
+                                palette: palette
+                            )
+                            Button("Reset Layout") {
+                                settings.dashboardLayout = .defaultLayout
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        let order = settings.dashboardLayout.normalizedOrder()
+                        ForEach(Array(order.enumerated()), id: \.element.id) { index, card in
+                            HStack(spacing: 10) {
+                                Button {
+                                    settings.dashboardLayout = settings.dashboardLayout.moving(card, direction: -1)
+                                } label: {
+                                    Image(systemName: "arrow.up")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(index == 0)
+
+                                Button {
+                                    settings.dashboardLayout = settings.dashboardLayout.moving(card, direction: 1)
+                                } label: {
+                                    Image(systemName: "arrow.down")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(index == order.count - 1)
+
+                                Toggle(
+                                    card.title,
+                                    isOn: Binding(
+                                        get: { settings.dashboardLayout.isVisible(card) },
+                                        set: { _ in settings.dashboardLayout = settings.dashboardLayout.togglingVisibility(card) }
+                                    )
+                                )
+                                .toggleStyle(.checkbox)
+                                Spacer()
+                            }
+                        }
+
+                        Divider().opacity(0.5)
+
+                        HStack(spacing: 18) {
+                            Toggle("Quick Info Strip", isOn: $settings.dashboardLayout.showSecondaryStrip)
+                                .toggleStyle(.checkbox)
+                            Toggle("Live CPU Sparkline", isOn: $settings.dashboardLayout.showLiveChart)
+                                .toggleStyle(.checkbox)
+                            Toggle("Top 5 Apps Card", isOn: $settings.dashboardLayout.showTopApps)
+                                .toggleStyle(.checkbox)
+                            Spacer()
+                        }
+                    }
+                }
+
+                // Keyboard Shortcuts Legend
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow(
+                            "Keyboard Shortcuts",
+                            subtitle: "Quick Command-key navigation.",
+                            helpKey: "setting.shortcuts",
+                            palette: palette
+                        )
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(AppInfo.keyboardShortcuts, id: \.shortcut) { item in
+                                HStack {
+                                    Text(item.shortcut)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(palette.cardSubtle)
+                                        .cornerRadius(5)
+                                    Text(item.action)
+                                        .font(.caption)
+                                        .foregroundColor(palette.secondaryText)
+                                    Spacer()
+                                }
+                            }
+                        }
+                    }
+                }
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        SectionHeaderRow(
+                            "Performance Controls",
+                            subtitle: "Balance smooth real-time updates against laptop battery life.",
+                            helpKey: "setting.refresh",
+                            palette: palette
+                        )
+                        HStack(spacing: 12) {
+                            Text("Refresh Speed:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Picker("", selection: $settings.refreshInterval) {
+                                Text("Slow (every 5 sec — saves battery)").tag(5.0)
+                                Text("Normal (every 2 sec — recommended)").tag(2.0)
+                                Text("Fast (every 1 sec — detailed)").tag(1.0)
+                            }
+                            .labelsHidden()
+                            .frame(width: 280)
+                            .onChange(of: settings.refreshInterval) { _ in
+                                monitor.restartTimer()
+                            }
+                            Spacer()
+                        }
+
+                        HStack {
+                            Toggle("Pause Live Updates right now", isOn: $settings.isPaused)
+                                .onChange(of: settings.isPaused) { _ in
+                                    monitor.restartTimer()
+                                }
+                            HelpButton(topicID: "action.pause", size: 13)
+                            Spacer()
+                        }
+
+                        HStack {
+                            Toggle("Low-Power / Reduced-Motion Mode (simpler charts, no animations)", isOn: $settings.lowPowerMode)
+                            HelpButton(topicID: "setting.low_power", size: 13)
+                            Spacer()
+                        }
+
+                        Divider().opacity(0.5)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "speedometer")
+                                .foregroundColor(.green)
+                            Text(String(
+                                format: "ClearTask self-overhead: %.1f%% CPU • %@ • %.1f ms/scan",
+                                monitor.snapshot.selfCPUPercent,
+                                ByteFormatter.formatBytes(monitor.snapshot.selfMemoryBytes, mode: settings.memoryUnitMode),
+                                monitor.snapshot.sampleDurationMs
+                            ))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(palette.secondaryText)
+                            HelpButton(topicID: "metric.self_overhead", size: 12)
+                            Spacer()
+                        }
+                    }
+                }
+
+                // Everyday Simplicity & Display
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionHeaderRow(
+                            "Simplicity & Display",
+                            subtitle: "Tune how much technical detail is visible.",
+                            helpKey: "setting.units",
+                            palette: palette
+                        )
+
+                        HStack {
+                            Toggle("Show Live Menu Bar Mini-Monitor", isOn: $settings.showMenuBarMonitor)
+                                .onChange(of: settings.showMenuBarMonitor) { enabled in
+                                    onMenuBarToggle(enabled)
+                                }
+                            HelpButton(topicID: "setting.menubar", size: 13)
+                            Spacer()
+                        }
+
+                        HStack {
+                            Toggle("Group Helper Processes (like browser tabs) under main app", isOn: $settings.groupAppsByDefault)
+                            HelpButton(topicID: "control.group", size: 13)
+                            Spacer()
+                        }
+
+                        HStack {
+                            Toggle("Hide Protected macOS System Items by default", isOn: $settings.hideSystemByDefault)
+                            HelpButton(topicID: "control.hide_system", size: 13)
+                            Spacer()
+                        }
+
+                        HStack(spacing: 12) {
+                            Text("Experience Mode:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Picker("", selection: $settings.showTechnicalLabels) {
+                                Text("Everyday (Friendly)").tag(false)
+                                Text("Technical (PIDs & Details)").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 280)
+                            HelpButton(topicID: "setting.experience_mode", size: 13)
+                            Spacer()
+                        }
+
+                        HStack(spacing: 12) {
+                            Text("Memory & Size Units:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Picker("", selection: $settings.memoryUnitMode) {
+                                ForEach(MemoryUnitMode.allCases) { u in
+                                    Text(u.rawValue).tag(u)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 220)
+                            HelpButton(topicID: "setting.units", size: 13)
+                            Spacer()
+                        }
+                    }
+                }
+
+                // Safe Reset
+                ClearCard(palette: palette) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("Reset ClearTask Settings")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(palette.primaryText)
+                                HelpButton(topicID: "setting.reset", size: 14)
+                            }
+                            Text("Restores themes, refresh speed, thresholds, and toggles to fresh defaults. Never touches your files or macOS.")
+                                .font(.caption)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        Spacer()
+                        Button("Reset to Defaults") {
+                            showResetConfirm = true
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(palette.background)
+        .alert("Reset All ClearTask Settings?", isPresented: $showResetConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset Settings", role: .destructive) {
+                settings.resetToDefaults()
+                onMenuBarToggle(settings.showMenuBarMonitor)
+                monitor.restartTimer()
+            }
+        } message: {
+            Text("This only resets ClearTask's own preferences back to default. None of your Mac settings, apps, or files are touched.")
+        }
+    }
+}
+
+// MARK: - Tips & Tricks View
+
+struct TipsAndTricksView: View {
+    let palette: ThemePalette
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionHeaderRow(
+                    "Tips & Tricks (Plain-English Guide)",
+                    subtitle: "Everyday answers to the most common Mac speed, memory, and battery questions.",
+                    helpKey: "nav.tips",
+                    palette: palette
+                )
+
+                ForEach(AppInfo.tips) { tip in
+                    ClearCard(palette: palette) {
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: tip.icon)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundColor(.accentColor)
+                                .frame(width: 32, height: 32)
+                                .background(Color.accentColor.opacity(0.14))
+                                .cornerRadius(8)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(tip.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(palette.primaryText)
+                                    Spacer()
+                                    HelpButton(topicID: tip.helpKey, size: 14)
+                                }
+                                Text(tip.summary)
+                                    .font(.callout)
+                                    .foregroundColor(palette.primaryText)
+                                Text(tip.details)
+                                    .font(.callout)
+                                    .foregroundColor(palette.secondaryText)
+                                Text("Example: \(tip.example)")
+                                    .font(.caption)
+                                    .foregroundColor(.accentColor)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(palette.cardSubtle)
+                                    .cornerRadius(7)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(palette.background)
+    }
+}
+
+// MARK: - Recent Changes & Version History View
+
+struct ChangesView: View {
+    let palette: ThemePalette
+    @State private var selectedSection = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    SectionHeaderRow(
+                        "Recent Changes & Version History",
+                        subtitle: "Live version: \(AppInfo.versionDisplay)",
+                        helpKey: "nav.changes",
+                        palette: palette
+                    )
+                    Picker("", selection: $selectedSection) {
+                        Text("Recent Changes").tag(0)
+                        Text("Version History").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
+                }
+
+                if selectedSection == 0 {
+                    ClearCard(palette: palette, padding: 18) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("\(AppInfo.appName) \(AppInfo.versionDisplay)")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundColor(palette.primaryText)
+                                Spacer()
+                                Text(AppInfo.releaseDate)
+                                    .font(.caption)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                            Divider().opacity(0.6)
+                            ForEach(AppInfo.recentChanges, id: \.self) { line in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.green)
+                                        .padding(.top, 3)
+                                    Text(line)
+                                        .font(.callout)
+                                        .foregroundColor(palette.primaryText)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ForEach(AppInfo.versionHistory) { release in
+                        ClearCard(palette: palette, padding: 16) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("v\(release.version) (Build \(release.build)) — \(release.headline)")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundColor(palette.primaryText)
+                                    Spacer()
+                                    Text(release.date)
+                                        .font(.caption)
+                                        .foregroundColor(palette.secondaryText)
+                                }
+                                ForEach(release.changes, id: \.self) { line in
+                                    Text("• \(line)")
+                                        .font(.callout)
+                                        .foregroundColor(palette.secondaryText)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(palette.background)
+    }
+}
+
+// MARK: - About View
+
+struct AboutView: View {
+    @ObservedObject var monitor: SystemMonitor
+    let palette: ThemePalette
+    @State private var copiedNotice = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ClearCard(palette: palette, padding: 22) {
+                    HStack(alignment: .center, spacing: 18) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 18)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.blue, Color.teal],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 72, height: 72)
+                            Image(systemName: "waveform.path.ecg")
+                                .font(.system(size: 34, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 8) {
+                                Text(AppInfo.appName)
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundColor(palette.primaryText)
+                                HelpButton(topicID: "nav.about", size: 15)
+                            }
+                            Text(AppInfo.productDescriptor)
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                            Text("Live Version: \(AppInfo.versionDisplay) • \(AppInfo.architectureName)")
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.accentColor)
+                        }
+
+                        Spacer()
+
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button("Copy System Info") {
+                                let info = """
+                                \(AppInfo.appName) \(AppInfo.versionDisplay)
+                                Track: \(AppInfo.releaseTrack)
+                                Architecture: \(AppInfo.architectureName)
+                                System: \(AppInfo.macOSVersionString)
+                                Model: \(monitor.snapshot.hardwareModel)
+                                Author: \(AppInfo.authorName)
+                                """
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(info, forType: .string)
+                                copiedNotice = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                                    copiedNotice = false
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            if copiedNotice {
+                                Text("Copied!")
+                                    .font(.caption2)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeaderRow("Build & Attribution", helpKey: "about.track", palette: palette)
+                        infoRow("Author", AppInfo.authorName)
+                        infoRow("Release Track", "\(AppInfo.releaseTrack) (local offline build)")
+                        infoRow("Version & Build", AppInfo.versionDisplay)
+                        infoRow("Release Date", AppInfo.releaseDate)
+                        infoRow("Architecture", AppInfo.architectureName)
+                        infoRow("macOS Running", AppInfo.macOSVersionString)
+                        infoRow("Mac Model", monitor.snapshot.hardwareModel)
+                        infoRow("Minimum OS", AppInfo.minimumMacOS)
+                        infoRow(
+                            "Self-Overhead",
+                            String(
+                                format: "%.1f%% CPU • %@ • %.1f ms/scan",
+                                monitor.snapshot.selfCPUPercent,
+                                ByteFormatter.formatBytes(monitor.snapshot.selfMemoryBytes, mode: .auto),
+                                monitor.snapshot.sampleDurationMs
+                            )
+                        )
+                        infoRow("Privacy", "100% offline — no internet access, accounts, ads, or analytics.")
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow("Permissions & macOS Limits", helpKey: "about.permissions", palette: palette)
+                        Text("• Zero Full Disk Access or Admin passwords required to monitor your Mac.")
+                            .font(.callout).foregroundColor(palette.secondaryText)
+                        Text("• Notifications permission is requested only if you turn on High-Usage Alerts or the Daily Check-In reminder.")
+                            .font(.callout).foregroundColor(palette.secondaryText)
+                        Text("• Standard non-admin apps cannot force-quit root/other-user processes or touch System Integrity Protection (SIP) core services.")
+                            .font(.callout).foregroundColor(palette.secondaryText)
+                        Text("• Apple Silicon restricts exact per-app GPU percentages for standard apps; ClearTask shows real CPU, Memory Pressure, Swap, Disk, and Energy estimates honestly.")
+                            .font(.callout).foregroundColor(palette.secondaryText)
+                        Text("• Because personal builds stamp version + build into the .app filename, macOS may ask to re-enable Notification permission once after upgrading to a newer renamed .app.")
+                            .font(.callout).foregroundColor(palette.secondaryText)
+                    }
+                }
+
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionHeaderRow("Local Signing Note (Unsigned / Ad-Hoc)", helpKey: "about.unsigned", palette: palette)
+                        Text("Compiled locally using Apple's built-in Swift compiler with ad-hoc signing (no paid Developer ID). If you copy this .app to another Mac and Gatekeeper warns, right-click the app → Open (or System Settings → Privacy & Security → Open Anyway).")
+                            .font(.callout)
+                            .foregroundColor(palette.secondaryText)
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .background(palette.background)
+    }
+
+    @ViewBuilder
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.callout)
+                .foregroundColor(palette.secondaryText)
+                .frame(width: 140, alignment: .leading)
+            Text(value)
+                .font(.callout)
+                .foregroundColor(palette.primaryText)
+            Spacer()
+        }
+    }
+}

@@ -1,0 +1,66 @@
+# ClearTask
+
+**Understand your Mac. Find what's slowing it down. Take control safely.**
+
+ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift 5, SwiftUI, and AppKit — zero third-party packages, zero cloud accounts, and no Xcode project required. It translates macOS system metrics into calm, everyday English while keeping technical details one toggle away.
+
+> Personal open-source project developed independently on personal time and hardware. Not affiliated with, endorsed by, or representative of Apple Inc. or any employer.
+
+---
+
+## Key Features (`v2.0.0 Build 5`)
+- **"Explain My Mac" Health Score (`0–100`):** Weighted, transparent score across Processor (`30%`), Memory Pressure (`30%`), Free Storage (`15%`), Thermal State (`15%`), and Power/Uptime (`10%`) — plus *why* the score changed.
+- **Plain-English Labels & Dual Modes:** Switch seamlessly between **Everyday Mode** (*Processor Power*, *Active Memory*, *Power Drain (Estimate)*) and **Technical Mode** (`PID`s, threads, `root`, active network interfaces, scan time in `ms`).
+- **Customizable Overview Dashboard:** Reorder (`↑`/`↓`) or hide metric cards (always keeps at least 1 card visible) and toggle the Quick Info Strip, Live CPU Sparkline, and Top 5 Apps list.
+- **Smart App Grouping & Profiles:** Groups browser tabs and app helpers under one row (expandable to inspect individual `PID`s), plus rolling per-app Behavior Profiles (`Avg/Peak CPU & Memory`, unusual-spike check).
+- **What's Changed? & Before-and-After Verification:** Compares live load against your earlier baseline and watches **90 seconds** after you quit an app to report honestly whether performance actually improved.
+- **Multi-Range Timelines (`2 min / 15 min / 1 hour / 24 hours`):** Low-memory rolling ring buffer in RAM (`< 100 KB`).
+- **Diagnostics Hub:**
+  - **6-Step Guided Mac Performance Check**
+  - **Battery Intelligence** (measured `AppleSmartBattery` cycles & capacity vs. estimated app Power Drain)
+  - **Read-Only Storage Intelligence** (on-demand home folder sizing, capped safely, zero deletion)
+  - **One-Click Report Export (`HTML / TXT / JSON`)** with HTML escaping and default-ON username/home-path privacy redaction + live preview
+- **Safe Controls:** **Quit Gently** first (`terminate`/`SIGTERM`), **Force Quit** behind a red confirmation warning, and **Protected System Process Guard**.
+- **Read-Only Startup & Login Items Viewer:** Lists `LaunchAgents` & `LaunchDaemons` and links safely to **System Settings → General → Login Items**.
+- **Privacy & Trust Center:** Full breakdown of what ClearTask reads, never reads, stores locally, and a copyable `lsof` command to verify zero network sockets yourself.
+- **Alerts & Menu Bar Quick Verdict Panel:** High-usage alerts with cooldown, custom Quiet Hours, Daily Check-In local notification picker, and a live menu bar popover with `0–100` score and jump buttons.
+- **Accessibility & Themes:** System, Light, Dark, and **AMOLED True Black (`#000000`)**, **Larger Text** readability mode, VoiceOver labels, `Reduce Motion` support, keyboard shortcuts (`Cmd+1..5`, `Cmd+R`, `Cmd+P`), and plain-English `?` help on every feature/setting/action.
+
+---
+
+## Requirements
+- **macOS 13.0 (Ventura) or newer**
+- **Apple Command Line Tools** (`xcode-select --install`) — no full Xcode IDE needed
+
+## Build & Run Tests Locally
+```bash
+# 1. Run all 67 zero-dependency regression tests
+bash Tests/run_tests.sh
+
+# 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg bundles
+bash build.sh
+# (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
+
+# 3. Launch (example: Apple Silicon)
+open "dist/ClearTask_v2.0.0_Build5_macOS_AppleSilicon.app"
+```
+
+## Verify Offline Operation
+While ClearTask is running, run this read-only Terminal command — empty output confirms zero open network sockets:
+```bash
+lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)
+```
+
+## Deliberately Avoided
+- No automatic RAM cleaning/purging
+- No generic "one-click optimizer" cleaners or auto-killing processes
+- No fabricated CPU/GPU °C temperature numbers when public APIs only expose thermal states
+- No admin/sudo prompts, cloud accounts, analytics, or telemetry
+
+## Documentation & Policies
+- [CHANGELOG.md](CHANGELOG.md)
+- [LICENSE](LICENSE) (MIT)
+- [SECURITY.md](SECURITY.md)
+- [DISCLAIMER.md](DISCLAIMER.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
