@@ -277,6 +277,53 @@ enum ProcessCatalog {
         if lower.contains("apple") { return "Built-in Apple background service." }
         return "Third-party background helper configured via a launch .plist file."
     }
+
+    struct LookupEntry {
+        let query: String
+        let friendlyName: String
+        let safeAdvice: String
+        let explanation: String
+        let isProtected: Bool
+    }
+
+    static func lookupProcess(_ rawQuery: String) -> LookupEntry? {
+        let q = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return nil }
+
+        // Exact key match first
+        if let desc = friendlyDescriptions[q] {
+            let protected = protectedExactNames.contains { $0.lowercased() == q }
+            let friendly = friendlyDisplayName(rawName: q, bundleURL: nil, runningAppName: nil)
+            return LookupEntry(
+                query: rawQuery,
+                friendlyName: friendly,
+                safeAdvice: protected ? "Leave alone (Core macOS service)" : "Safe to review — quit gently if not needed",
+                explanation: desc,
+                isProtected: protected
+            )
+        }
+
+        // Substring match against known catalog
+        if let match = friendlyDescriptions.first(where: { $0.key.contains(q) || $0.value.lowercased().contains(q) }) {
+            let protected = protectedExactNames.contains { $0.lowercased() == match.key }
+            let friendly = friendlyDisplayName(rawName: match.key, bundleURL: nil, runningAppName: nil)
+            return LookupEntry(
+                query: rawQuery,
+                friendlyName: friendly,
+                safeAdvice: protected ? "Leave alone (Core macOS service)" : "Usually safe to inspect or quit gently",
+                explanation: match.value,
+                isProtected: protected
+            )
+        }
+
+        return LookupEntry(
+            query: rawQuery,
+            friendlyName: rawQuery,
+            safeAdvice: "Inspect first before quitting",
+            explanation: "Not in ClearTask's built-in quick dictionary yet. Find it in Apps & Tasks and click Show in Finder to check its folder and developer icon.",
+            isProtected: false
+        )
+    }
 }
 
 final class AppIconCache {

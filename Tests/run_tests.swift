@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.0.0 Full Regression Tests...")
+        print("Running ClearTask v2.1.0 Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -436,6 +436,44 @@ do {
 
     let recovered = DashboardLayout.decode(from: Data("not-json".utf8))
     expectEqual("Corrupt layout recovers to default", recovered == .defaultLayout, true)
+}
+
+// 16. InsightsEngine: Stress moments deduplication, Sleep drain math & Report Compare
+do {
+    let t0 = Date(timeIntervalSince1970: 20_000)
+    var moments: [StressMoment] = []
+    let healthy = StressMoment(timestamp: t0, score: 92, verdict: "Calm", cpuPercent: 10, memoryPressureLabel: "Calm", thermalLabel: "Cool", topAppName: nil, summary: "OK")
+    moments = InsightsEngine.recordStressMoment(existing: moments, candidate: healthy)
+    expectEqual("Calm score above threshold ignored", moments.isEmpty, true)
+
+    let dip1 = StressMoment(timestamp: t0, score: 65, verdict: "Busy", cpuPercent: 60, memoryPressureLabel: "Busy", thermalLabel: "Warm", topAppName: "Zoom", summary: "Busy")
+    let dip2Worse = StressMoment(timestamp: t0.addingTimeInterval(20), score: 48, verdict: "Heavy", cpuPercent: 88, memoryPressureLabel: "Heavy", thermalLabel: "Hot", topAppName: "Zoom", summary: "Heavy")
+    moments = InsightsEngine.recordStressMoment(existing: moments, candidate: dip1)
+    moments = InsightsEngine.recordStressMoment(existing: moments, candidate: dip2Worse)
+    expectEqual("Nearby dips within 60s coalesce to worse reading", moments.count == 1 && moments[0].score == 48, true)
+
+    let shortSleep = InsightsEngine.evaluateSleepDrain(sleptAt: t0, wokeAt: t0.addingTimeInterval(30), startPercent: 90, wakePercent: 89, wasPluggedInAtSleep: false)
+    expectEqual("Short <1m sleep ignored", shortSleep == nil, true)
+
+    let overnight = InsightsEngine.evaluateSleepDrain(sleptAt: t0, wokeAt: t0.addingTimeInterval(8 * 3600), startPercent: 80, wakePercent: 62, wasPluggedInAtSleep: false)
+    expectEqual("Overnight 18% drop measured", overnight?.dropPercent == 18, true)
+    expectEqual("High hourly drain explained", overnight?.explanation.contains("Noticeable") == true, true)
+
+    let jsonA = """
+    {"generatedAt":"2026-12-26T10:00:00Z","app":{"version":"2.0.0","build":5},"health":{"score":62,"verdict":"Busy","cpuPercent":72.0,"memoryUsedPercent":84.0,"memoryPressure":"Busy","diskFreeGB":25.0,"thermalState":"Warm (Fair)"}}
+    """
+    let jsonB = """
+    {"generatedAt":"2026-12-27T10:00:00Z","app":{"version":"2.1.0","build":6},"health":{"score":88,"verdict":"Calm","cpuPercent":18.0,"memoryUsedPercent":58.0,"memoryPressure":"Calm","diskFreeGB":42.0,"thermalState":"Cool (Normal)"}}
+    """
+    let parsedA = InsightsEngine.parseReportJSON(data: Data(jsonA.utf8))
+    let parsedB = InsightsEngine.parseReportJSON(data: Data(jsonB.utf8))
+    expectEqual("Valid JSON reports parse cleanly", parsedA != nil && parsedB != nil, true)
+    expectEqual("Invalid JSON returns nil safely", InsightsEngine.parseReportJSON(data: Data("nope".utf8)) == nil, true)
+
+    if let a = parsedA, let b = parsedB {
+        let diff = InsightsEngine.compareReports(earlier: a, later: b)
+        expectEqual("Report diff detects +26 improvement", diff.scoreDelta == 26 && diff.overallTrend == "Improved", true)
+    }
 }
 
         print("")

@@ -1,5 +1,13 @@
 # Changelog
 
+## `v2.1.0 (Build 6)` — 2026-12-27
+- Added **Worst Moments This Session** recorder (top 5 lowest Health Score dips, coalesced within 60-second windows) inside Explain My Mac and Overview.
+- Added **Sleep / Overnight Battery Drain Tracker** using standard macOS sleep/wake notifications inside Diagnostics → Battery.
+- Added **"What Is This Process?"** offline quick lookup inside Tips & Tricks.
+- Added **Compare Two Saved JSON Reports** (`Before vs. After` diff) inside Diagnostics → Compare.
+- Added live GitHub link in About & README, **response/reporting SLA** in `SECURITY.md`, and **GitHub Actions CI** (`.github/workflows/build.yml`).
+- Regression tests expanded to **75 tests**.
+
 ## `v2.0.0 (Build 5)` — 2026-12-27
 - Customizable Overview dashboard (`DashboardConfig.swift`): reorder/hide metric cards (keeps at least 1 visible) and toggle Quick Info Strip, Live CPU Sparkline, and Top 5 Apps.
 - Larger Text readability mode inside Settings.

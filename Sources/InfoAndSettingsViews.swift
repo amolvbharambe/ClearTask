@@ -318,6 +318,7 @@ struct SettingsView: View {
 
 struct TipsAndTricksView: View {
     let palette: ThemePalette
+    @State private var lookupText: String = ""
 
     var body: some View {
         ScrollView {
@@ -328,6 +329,51 @@ struct TipsAndTricksView: View {
                     helpKey: "nav.tips",
                     palette: palette
                 )
+
+                // "What Is This Process?" Offline Quick Lookup
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionHeaderRow(
+                            "What Is This Process?",
+                            subtitle: "Type any name from Activity Monitor or Terminal (e.g. bird, mds_stores, trustd, kernel_task).",
+                            helpKey: "tips.process_lookup",
+                            palette: palette
+                        )
+                        HStack(spacing: 8) {
+                            TextField("Search process name...", text: $lookupText)
+                                .textFieldStyle(.roundedBorder)
+                            if !lookupText.isEmpty {
+                                Button("Clear") { lookupText = "" }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                        }
+                        if let entry = ProcessCatalog.lookupProcess(lookupText) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text(entry.friendlyName)
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(palette.primaryText)
+                                    Text(entry.safeAdvice)
+                                        .font(.caption2)
+                                        .fontWeight(.semibold)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background((entry.isProtected ? Color.orange : Color.green).opacity(0.14))
+                                        .foregroundColor(entry.isProtected ? .orange : .green)
+                                        .cornerRadius(6)
+                                }
+                                Text(entry.explanation)
+                                    .font(.callout)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.cardSubtle)
+                            .cornerRadius(8)
+                        }
+                    }
+                }
 
                 ForEach(AppInfo.tips) { tip in
                     ClearCard(palette: palette) {
@@ -542,6 +588,17 @@ struct AboutView: View {
                             )
                         )
                         infoRow("Privacy", "100% offline — no internet access, accounts, ads, or analytics.")
+                        if let repo = AppInfo.repositoryURL, let url = URL(string: repo) {
+                            HStack {
+                                Text("Source Code")
+                                    .font(.callout)
+                                    .foregroundColor(palette.secondaryText)
+                                    .frame(width: 140, alignment: .leading)
+                                Link(repo, destination: url)
+                                    .font(.callout)
+                                Spacer()
+                            }
+                        }
                     }
                 }
 

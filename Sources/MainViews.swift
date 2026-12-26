@@ -150,6 +150,32 @@ struct OverviewView: View {
                     )
                 }
 
+                // Compact Worst Moment Today pill (when a notable dip occurred)
+                if let worst = monitor.worstMoments.first {
+                    ClearCard(palette: palette, padding: 11) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "clock.badge.exclamationmark")
+                                .foregroundColor(worst.score < 55 ? .red : .orange)
+                            Text("Worst moment this session: \(worst.score)/100 (\(worst.verdict))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(palette.primaryText)
+                            Text(worst.timestamp, style: .time)
+                                .font(.caption2)
+                                .foregroundColor(palette.secondaryText)
+                            if let app = worst.topAppName {
+                                Text("• \(app)")
+                                    .font(.caption)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                            Spacer()
+                            Button("View All") { onOpenTab(.advisor) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            HelpButton(topicID: "insights.worst_moments", size: 12)
+                        }
+                    }
+                }
+
                 // Customizable Metric Cards Grid
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                     ForEach(settings.dashboardLayout.visibleCardsInOrder) { cardID in
@@ -1162,6 +1188,54 @@ struct AdvisorView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(palette.cardSubtle)
                                 .cornerRadius(8)
+                            }
+                        }
+                    }
+                }
+
+                // Worst Moments Today
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow(
+                            "Worst Moments This Session",
+                            subtitle: "Top 5 lowest Health Score dips (grouped by 60-second windows).",
+                            helpKey: "insights.worst_moments",
+                            palette: palette
+                        )
+                        if monitor.worstMoments.isEmpty {
+                            Text("No notable dips yet — your Mac has stayed calm this entire session!")
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            ForEach(monitor.worstMoments) { moment in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text("\(moment.score)")
+                                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                                        .foregroundColor(moment.score < 55 ? .red : .orange)
+                                        .frame(width: 34, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(moment.verdict)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundColor(palette.primaryText)
+                                            if let app = moment.topAppName {
+                                                Text("• \(app)")
+                                                    .font(.caption)
+                                                    .foregroundColor(palette.secondaryText)
+                                            }
+                                            Spacer()
+                                            Text(moment.timestamp, style: .time)
+                                                .font(.caption2)
+                                                .foregroundColor(palette.secondaryText)
+                                        }
+                                        Text(String(format: "CPU %.0f%% • Pressure: %@ • Thermal: %@", moment.cpuPercent, moment.memoryPressureLabel, moment.thermalLabel))
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundColor(palette.secondaryText)
+                                    }
+                                }
+                                if moment.id != monitor.worstMoments.last?.id {
+                                    Divider().opacity(0.45)
+                                }
                             }
                         }
                     }

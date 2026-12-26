@@ -48,12 +48,17 @@ final class SystemMonitor: ObservableObject {
     @Published var lastSampleDate: Date? = nil
     @Published var activeVerification: VerificationSnapshotData? = nil
     @Published var verificationEvaluation: VerificationEvaluation? = nil
+    @Published var worstMoments: [StressMoment] = []
+    @Published var sleepEvents: [SleepDrainEvent] = []
 
     private let maxHistoryCount = 60
     private let sampleQueue = DispatchQueue(label: "com.amolvbharambe.cleartask.monitor", qos: .utility)
     private var timer: Timer?
     private weak var settings: AppSettings?
     private weak var alertManager: AlertManager?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var sleepStartState: (date: Date, batteryPercent: Int, wasOnAC: Bool)?
 
     // Previous counters & intelligence rolling state accessed only on sampleQueue
     private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -62,6 +67,7 @@ final class SystemMonitor: ObservableObject {
     private var prevNetTimestamp: TimeInterval?
     private let historyBuffer = MultiRangeHistoryBuffer()
     private var appProfileMap: [String: AppBehaviorProfile] = [:]
+    private var worstMomentLog: [StressMoment] = []
     private var lastHealthScore: Int? = nil
     private var hasCompletedCalibrationTick = false
     private var isSampling = false
@@ -86,10 +92,50 @@ final class SystemMonitor: ObservableObject {
             self.timebaseNumer = UInt64(tb.numer)
             self.timebaseDenom = UInt64(tb.denom)
         }
+        installSleepWakeObservers()
     }
 
     deinit {
         timer?.invalidate()
+        let nc = NSWorkspace.shared.notificationCenter
+        if let s = sleepObserver { nc.removeObserver(s) }
+        if let w = wakeObserver { nc.removeObserver(w) }
+    }
+
+    private func installSleepWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        sleepObserver = nc.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            let power = Self.readBatteryStatus()
+            if power.hasBattery {
+                self.sleepStartState = (Date(), power.percent, power.isOnAC)
+            }
+        }
+        wakeObserver = nc.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self, let start = self.sleepStartState else { return }
+            self.sleepStartState = nil
+            let power = Self.readBatteryStatus()
+            if let event = InsightsEngine.evaluateSleepDrain(
+                sleptAt: start.date,
+                wokeAt: Date(),
+                startPercent: start.batteryPercent,
+                wakePercent: power.percent,
+                wasPluggedInAtSleep: start.wasOnAC
+            ) {
+                self.sleepEvents.insert(event, at: 0)
+                if self.sleepEvents.count > 10 {
+                    self.sleepEvents.removeLast(self.sleepEvents.count - 10)
+                }
+            }
+        }
     }
 
     func attach(settings: AppSettings, alertManager: AlertManager) {
@@ -349,6 +395,21 @@ final class SystemMonitor: ObservableObject {
                 snap.overallHealth = scoreReport.statusRank == 2 ? .heavy : (scoreReport.statusRank == 1 ? .busy : .calm)
                 snap.healthHeadline = scoreReport.headline
                 snap.healthDetail = scoreReport.explanation
+
+                let candidate = StressMoment(
+                    timestamp: now,
+                    score: scoreReport.overallScore,
+                    verdict: scoreReport.verdictLabel,
+                    cpuPercent: snap.totalCPUPercent,
+                    memoryPressureLabel: snap.memoryPressure.rawValue,
+                    thermalLabel: snap.thermalLabel,
+                    topAppName: topApp?.displayName,
+                    summary: scoreReport.explanation
+                )
+                self.worstMomentLog = InsightsEngine.recordStressMoment(
+                    existing: self.worstMomentLog,
+                    candidate: candidate
+                )
             } else {
                 snap.overallHealth = .calm
                 snap.healthHeadline = "Calibrating live readings..."
@@ -372,6 +433,7 @@ final class SystemMonitor: ObservableObject {
             let snapHour24 = self.historyBuffer.hour24
             let snapElapsed = self.historyBuffer.recordingElapsedSeconds(now: now)
             let snapProfiles = self.appProfileMap
+            let snapWorstMoments = self.worstMomentLog
 
             // Measure ClearTask's own scan time in milliseconds
             snap.sampleDurationMs = max(0, (ProcessInfo.processInfo.systemUptime - scanStartMono) * 1000.0)
@@ -392,6 +454,7 @@ final class SystemMonitor: ObservableObject {
                 self.timelineHour24 = snapHour24
                 self.recordingElapsedSeconds = snapElapsed
                 self.appProfiles = snapProfiles
+                self.worstMoments = snapWorstMoments
 
                 if let sample = maybeSample {
                     self.history.append(sample)

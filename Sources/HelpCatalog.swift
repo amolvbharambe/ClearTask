@@ -693,6 +693,38 @@ enum HelpCatalog {
                 why: "Speeds up navigation without reaching for the trackpad or mouse.",
                 how: "Press Cmd+1..5 to switch main screens, Cmd+R to refresh now, or Cmd+P to pause/resume.",
                 extra: "Shortcuts also appear in the macOS top menu bar under Navigate and Monitor."
+            ),
+            HelpTopic(
+                "insights.worst_moments",
+                title: "Worst Moments Today (Session Recorder)",
+                what: "Automatically remembers the 5 lowest Health Score dips during this session (grouped by 60-second windows).",
+                why: "Helps you see what slowed your Mac down 20 minutes ago even after everything looks calm again.",
+                how: "Open Explain My Mac to review timestamps, CPU %, Memory Pressure, Thermal State, and the top app during each dip.",
+                extra: "Lives only in memory while ClearTask is open and clears when you quit."
+            ),
+            HelpTopic(
+                "diag.sleep_drain",
+                title: "Sleep / Overnight Battery Drain Tracker",
+                what: "Measures battery % change between macOS sleep and wake events while ClearTask is open.",
+                why: "Spots MacBooks losing lots of battery overnight with the lid closed.",
+                how: "Leave ClearTask running when closing the lid, then check Diagnostics → Battery after waking up.",
+                extra: "Uses standard macOS sleep/wake notifications (zero sudo/admin needed). Reports measured % drop honestly without guessing exact daemon names."
+            ),
+            HelpTopic(
+                "tips.process_lookup",
+                title: "What Is This Process? Lookup",
+                what: "Offline plain-English dictionary for common cryptic macOS names you might spot in Activity Monitor or Terminal.",
+                why: "Helps you know immediately whether something is safe to ignore or an app you opened.",
+                how: "Type names like \"bird\", \"mds_stores\", \"trustd\", \"WindowServer\", or \"kernel_task\".",
+                extra: "Works 100% offline even when that process isn't currently running."
+            ),
+            HelpTopic(
+                "diag.compare",
+                title: "Compare Two Saved JSON Reports",
+                what: "Loads two earlier/later ClearTask JSON diagnostic exports and highlights Health Score, CPU, Memory, and Storage shifts.",
+                why: "Great for checking whether removing startup apps, closing tabs, or a macOS update actually helped.",
+                how: "Export JSON reports from Diagnostics → Export Report, then pick Earlier (A) and Later (B) here.",
+                extra: "Files are read strictly locally; nothing is uploaded anywhere."
             )
         ]
 

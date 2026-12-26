@@ -7,6 +7,7 @@ enum DiagnosticsSubTab: String, CaseIterable, Identifiable {
     case battery = "Battery"
     case storage = "Storage"
     case export = "Export Report"
+    case compare = "Compare"
 
     var id: String { rawValue }
 }
@@ -25,6 +26,11 @@ struct DiagnosticsHubView: View {
     @State private var exportFormat: ReportExportFormat = .html
     @State private var redactPrivacy = true
     @State private var exportStatusMessage: String = ""
+    @State private var reportA: ParsedReportSummary? = nil
+    @State private var reportB: ParsedReportSummary? = nil
+    @State private var reportAName: String = "No file chosen"
+    @State private var reportBName: String = "No file chosen"
+    @State private var compareError: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -41,7 +47,7 @@ struct DiagnosticsHubView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 390)
+                .frame(width: 470)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
@@ -57,6 +63,8 @@ struct DiagnosticsHubView: View {
                         storageSection
                     case .export:
                         exportSection
+                    case .compare:
+                        compareSection
                     }
                 }
                 .padding(.horizontal, 20)
@@ -206,6 +214,145 @@ struct DiagnosticsHubView: View {
                         }
                     }
                 }
+            }
+        }
+
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeaderRow(
+                    "Sleep / Overnight Battery Drain",
+                    subtitle: "Measured battery % drop between macOS sleep and wake while ClearTask stays open.",
+                    helpKey: "diag.sleep_drain",
+                    palette: palette
+                )
+                if monitor.sleepEvents.isEmpty {
+                    Text("No sleep/wake cycles recorded yet in this session. Leave ClearTask running when closing the lid to measure standby drain automatically.")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    ForEach(monitor.sleepEvents) { ev in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: ev.dropPercent >= 5 ? "moon.stars.fill" : "checkmark.circle.fill")
+                                .foregroundColor(ev.dropPercent >= 5 ? .orange : .green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(ev.startPercent)% → \(ev.wakePercent)% (−\(ev.dropPercent)%) over \(DurationFormatter.format(ev.durationSeconds))")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(palette.primaryText)
+                                Text(ev.explanation)
+                                    .font(.caption)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                            Spacer()
+                            Text(ev.wokeAt, style: .time)
+                                .font(.caption2)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        if ev.id != monitor.sleepEvents.last?.id {
+                            Divider().opacity(0.4)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. Compare Two Saved Reports
+
+    @ViewBuilder
+    private var compareSection: some View {
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeaderRow(
+                    "Compare Two Saved ClearTask Reports (Before vs. After)",
+                    subtitle: "Pick two JSON exports from Diagnostics → Export Report to see what improved or got worse.",
+                    helpKey: "diag.compare",
+                    palette: palette
+                )
+
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Earlier Report (A)").font(.caption).foregroundColor(palette.secondaryText)
+                        Button("Choose JSON A...") { pickReportJSON(isFirst: true) }
+                            .buttonStyle(.bordered)
+                        Text(reportAName).font(.caption2).foregroundColor(palette.secondaryText).lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Later Report (B)").font(.caption).foregroundColor(palette.secondaryText)
+                        Button("Choose JSON B...") { pickReportJSON(isFirst: false) }
+                            .buttonStyle(.bordered)
+                        Text(reportBName).font(.caption2).foregroundColor(palette.secondaryText).lineLimit(1)
+                    }
+                    Spacer()
+                }
+
+                if !compareError.isEmpty {
+                    Text(compareError).font(.caption).foregroundColor(.red)
+                }
+            }
+        }
+
+        if let a = reportA, let b = reportB {
+            let diff = InsightsEngine.compareReports(earlier: a, later: b)
+            let trendColor: Color = diff.overallTrend == "Improved" ? .green : (diff.overallTrend == "Worse" ? .red : .blue)
+            ClearCard(palette: palette) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(diff.headline)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(trendColor)
+                        Spacer()
+                        Text(diff.overallTrend)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(trendColor.opacity(0.14))
+                            .foregroundColor(trendColor)
+                            .cornerRadius(999)
+                    }
+                    diffRow("Health Score", "\(a.healthScore)/100 (\(a.verdict))", "\(b.healthScore)/100 (\(b.verdict))", String(format: "%+d pts", diff.scoreDelta))
+                    diffRow("Processor Power", String(format: "%.1f%%", a.cpuPercent), String(format: "%.1f%%", b.cpuPercent), String(format: "%+.1f pts", diff.cpuDelta))
+                    diffRow("Active Memory", String(format: "%.0f%% (%@)", a.memoryUsedPercent, a.memoryPressure), String(format: "%.0f%% (%@)", b.memoryUsedPercent, b.memoryPressure), String(format: "%+.0f pts", diff.memoryDelta))
+                    diffRow("Free Storage", String(format: "%.1f GB", a.diskFreeGB), String(format: "%.1f GB", b.diskFreeGB), String(format: "%+.1f GB", diff.diskFreeDeltaGB))
+                    diffRow("Thermal State", a.thermalState, b.thermalState, a.thermalState == b.thermalState ? "Same" : "Changed")
+                    Text("Report A: \(a.versionLabel) at \(a.generatedAt) • Report B: \(b.versionLabel) at \(b.generatedAt)")
+                        .font(.caption2)
+                        .foregroundColor(palette.secondaryText)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func diffRow(_ metric: String, _ before: String, _ after: String, _ delta: String) -> some View {
+        HStack {
+            Text(metric).font(.callout).foregroundColor(palette.secondaryText).frame(width: 140, alignment: .leading)
+            Text(before).font(.system(size: 12, design: .monospaced)).foregroundColor(palette.primaryText).frame(width: 150, alignment: .leading)
+            Text("→").foregroundColor(palette.secondaryText)
+            Text(after).font(.system(size: 12, design: .monospaced)).foregroundColor(palette.primaryText).frame(width: 150, alignment: .leading)
+            Spacer()
+            Text(delta).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundColor(.accentColor)
+        }
+    }
+
+    private func pickReportJSON(isFirst: Bool) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            guard let data = try? Data(contentsOf: url),
+                  let parsed = InsightsEngine.parseReportJSON(data: data) else {
+                compareError = "Could not read \(url.lastPathComponent) — make sure it is a ClearTask JSON export."
+                return
+            }
+            compareError = ""
+            if isFirst {
+                reportA = parsed
+                reportAName = url.lastPathComponent
+            } else {
+                reportB = parsed
+                reportBName = url.lastPathComponent
             }
         }
     }

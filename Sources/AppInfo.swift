@@ -4,8 +4,9 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.0.0"
-    static let buildNumber = 5
+    static let version = "2.1.0"
+    static let buildNumber = 6
+    static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
     static let authorName = "amolvbharambe"
@@ -58,20 +59,29 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.0.0 (Premium Experience): Added Customizable Overview Dashboard — reorder and show/hide the 4 metric cards plus toggle the quick info strip, mini CPU chart, and Top 5 apps list (saved locally, guards against hiding all cards).",
-        "Added Larger Text readability mode inside Settings (pairs cleanly with macOS Dynamic Type & Reduce Motion).",
-        "Upgraded Menu Bar popover into a Quick Verdict Panel with live 0–100 score, top drag factor, Thermal State, and direct links to Explain My Mac & 6-Step Check.",
-        "Added live keyboard shortcuts (Cmd+1 through Cmd+5 for key screens, plus Cmd+R Refresh and Cmd+P Pause/Resume) and a Shortcuts Legend card in Settings.",
-        "Added DashboardConfig unit tests (ordering, bounds safety, last-card guard, roundtrip encoding, corrupt-data recovery)."
+        "Release 2.1.0 (Insights & Everyday Polish): Added \"Worst Moments Today\" session stress recorder (captures top 5 Health Score dips with 60s deduplication) inside Explain My Mac and Overview.",
+        "Added Sleep / Overnight Battery Drain Tracker listening to macOS sleep/wake events (no sudo required) inside Diagnostics → Battery.",
+        "Added \"What Is This Process?\" quick lookup box inside Tips & Tricks to decode cryptic Activity Monitor names even when not running.",
+        "Added Before-vs-After JSON Report Compare sub-tab inside Diagnostics to diff any two saved ClearTask reports side by side.",
+        "Added InsightsEngine unit tests covering stress-moment deduplication, sleep drain math, JSON parsing, and report diffs."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.1.0",
+            build: 6,
+            date: "2026-12-27",
+            headline: "Worst Moments, Sleep Drain Tracker, Process Lookup & Report Compare",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.0.0",
             build: 5,
             date: "2026-12-27",
             headline: "Premium Experience — Customizable Dashboard, Menu Bar & Accessibility",
-            changes: recentChanges
+            changes: [
+                "Customizable Overview dashboard (reorder/hide cards + section toggles), Larger Text readability mode, upgraded Menu Bar Quick Verdict Panel, live Cmd+1..5 / Cmd+R / Cmd+P shortcuts, and 67/67 passing tests."
+            ]
         ),
         ChangelogRelease(
             version: "1.3.0",
