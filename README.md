@@ -13,7 +13,10 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.4.1 Build 11`)
+## Key Features (`v2.5.0 Build 12`)
+- **Low-CPU SwiftUI Redraw Isolation & Monitoring Mode Toggle:** Isolates `WindowGroup`, `MainRootView`, `About`, and `Settings` from 2-second monitor updates so static tabs stay calm; lets users toggle between **Eco Smart-Throttled** (default) and **Classic Direct Polling** inside **Settings → Performance Controls**.
+- **10 Quick-Select Themes, 8 Accent Swatches & Full Custom Color Palette:** Keeps `System`, `Light`, `Dark`, and **AMOLED True Black (`#000000`)**, adds `Ocean Midnight`, `Forest Slate`, `Nord Frost`, `Warm Paper`, `Plum Dusk`, and `High Contrast`, 8 accent swatches + custom picker, and a full color-palette editor with live WCAG contrast check and **Reset Custom Colors**.
+- **Native macOS App Menu Bar & Version-Matched End-User Guide:** Direct **`ClearTask → Settings…` (`Cmd + ,`)** and full **`Help`** menu (`End-User Guide` on `Shift + Cmd + ?`, `Tips & Tricks`, `Recent Changes`, `Version History`, `Privacy & Trust Center`, `About`). In-app guide dynamically tracks the live Version/Build/Arch with install/upgrade/uninstall steps, feature walkthrough, FAQ, and Markdown copy/export.
 - **Low-CPU & Steady-Memory Monitoring (`v2.4.1`):** Per-PID static metadata caching (keyed by PID + start time + name), `autoreleasepool` draining on background scans, 10-second throttling for slow disk/battery sensors, lazy Menu Bar popover mounting, and pause-aware header status timer.
 - **Read-Only Storage Drill-Down & Duplicate Candidates:** Inside **Diagnostics → Storage**, shows Last Scan Timestamp, Scan Completeness badge (`Complete` / `Partial cap reached`), items-inspected count, **Largest Files Found** (top 15 ≥ 1 MB), **Old Downloads** (`30–89 days` and `90+ days` untouched), and **Duplicate File Candidates** (exact byte size + streaming `SHA-256`, `1 MB – 250 MB`, identification only — zero auto-deletion).
 - **Correlation-Aware Root Causes:** Correlates CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps.
@@ -62,7 +65,7 @@ See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-review
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 104 zero-dependency regression tests
+# 1. Run all 110 zero-dependency regression tests
 bash Tests/run_tests.sh
 
 # 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS + release manifest
@@ -70,7 +73,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.4.1_Build11_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.5.0_Build12_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

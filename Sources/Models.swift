@@ -52,8 +52,42 @@ enum AppTheme: String, CaseIterable, Identifiable {
     case light = "Light"
     case dark = "Dark"
     case amoled = "AMOLED Black"
+    case ocean = "Ocean Midnight"
+    case forest = "Forest Slate"
+    case nord = "Nord Frost"
+    case warmPaper = "Warm Paper"
+    case plum = "Plum Dusk"
+    case highContrast = "High Contrast"
 
     var id: String { rawValue }
+}
+
+enum AccentPreset: String, CaseIterable, Identifiable {
+    case blue = "Blue"
+    case teal = "Teal"
+    case emerald = "Emerald"
+    case amber = "Amber"
+    case coral = "Coral"
+    case purple = "Purple"
+    case pink = "Pink"
+    case graphite = "Graphite"
+    case custom = "Custom"
+
+    var id: String { rawValue }
+
+    var hex: String {
+        switch self {
+        case .blue: return "#2563EB"
+        case .teal: return "#0D9488"
+        case .emerald: return "#16A34A"
+        case .amber: return "#D97706"
+        case .coral: return "#E14D43"
+        case .purple: return "#7C3AED"
+        case .pink: return "#DB2777"
+        case .graphite: return "#64748B"
+        case .custom: return "#2563EB"
+        }
+    }
 }
 
 enum MemoryUnitMode: String, CaseIterable, Identifiable {
@@ -73,6 +107,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
     case diagnostics = "Diagnostics"
     case alerts = "Alerts"
     case privacy = "Privacy & Trust"
+    case guide = "User Guide"
     case tips = "Tips & Tricks"
     case changes = "Recent Changes"
     case settings = "Settings"
@@ -90,6 +125,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .diagnostics: return "stethoscope"
         case .alerts: return "bell.badge.fill"
         case .privacy: return "lock.shield.fill"
+        case .guide: return "book.closed.fill"
         case .tips: return "lightbulb.fill"
         case .changes: return "clock.arrow.circlepath"
         case .settings: return "gearshape.fill"
@@ -107,6 +143,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         case .diagnostics: return "nav.diagnostics"
         case .alerts: return "nav.alerts"
         case .privacy: return "nav.privacy"
+        case .guide: return "nav.guide"
         case .tips: return "nav.tips"
         case .changes: return "nav.changes"
         case .settings: return "nav.settings"
@@ -334,6 +371,22 @@ final class AppSettings: ObservableObject {
     @Published var theme: AppTheme {
         didSet { defaults.set(theme.rawValue, forKey: Keys.theme) }
     }
+    @Published var accentPreset: AccentPreset {
+        didSet { defaults.set(accentPreset.rawValue, forKey: Keys.accentPreset) }
+    }
+    @Published var useCustomPalette: Bool {
+        didSet { defaults.set(useCustomPalette, forKey: Keys.useCustomPalette) }
+    }
+    @Published var customPalette: CustomPaletteConfig {
+        didSet {
+            if let data = customPalette.encode() {
+                defaults.set(data, forKey: Keys.customPalette)
+            }
+        }
+    }
+    @Published var ecoModeEnabled: Bool {
+        didSet { defaults.set(ecoModeEnabled, forKey: Keys.ecoModeEnabled) }
+    }
     @Published var showMenuBarMonitor: Bool {
         didSet { defaults.set(showMenuBarMonitor, forKey: Keys.showMenuBarMonitor) }
     }
@@ -406,6 +459,10 @@ final class AppSettings: ObservableObject {
         static let refreshInterval = "ct.refreshInterval"
         static let lowPowerMode = "ct.lowPowerMode"
         static let theme = "ct.theme"
+        static let accentPreset = "ct.accentPreset"
+        static let useCustomPalette = "ct.useCustomPalette"
+        static let customPalette = "ct.customPalette"
+        static let ecoModeEnabled = "ct.ecoModeEnabled"
         static let showMenuBarMonitor = "ct.showMenuBarMonitor"
         static let hideSystemByDefault = "ct.hideSystemByDefault"
         static let groupAppsByDefault = "ct.groupAppsByDefault"
@@ -434,6 +491,11 @@ final class AppSettings: ObservableObject {
         self.lowPowerMode = defaults.object(forKey: Keys.lowPowerMode) as? Bool ?? false
         let rawTheme = defaults.string(forKey: Keys.theme) ?? AppTheme.system.rawValue
         self.theme = AppTheme(rawValue: rawTheme) ?? .system
+        let rawAccent = defaults.string(forKey: Keys.accentPreset) ?? AccentPreset.blue.rawValue
+        self.accentPreset = AccentPreset(rawValue: rawAccent) ?? .blue
+        self.useCustomPalette = defaults.object(forKey: Keys.useCustomPalette) as? Bool ?? false
+        self.customPalette = CustomPaletteConfig.decode(from: defaults.data(forKey: Keys.customPalette))
+        self.ecoModeEnabled = defaults.object(forKey: Keys.ecoModeEnabled) as? Bool ?? true
         self.showMenuBarMonitor = defaults.object(forKey: Keys.showMenuBarMonitor) as? Bool ?? true
         self.hideSystemByDefault = defaults.object(forKey: Keys.hideSystemByDefault) as? Bool ?? true
         self.groupAppsByDefault = defaults.object(forKey: Keys.groupAppsByDefault) as? Bool ?? true
@@ -475,6 +537,10 @@ final class AppSettings: ObservableObject {
         isPaused = false
         lowPowerMode = false
         theme = .system
+        accentPreset = .blue
+        useCustomPalette = false
+        customPalette = .empty
+        ecoModeEnabled = true
         showMenuBarMonitor = true
         hideSystemByDefault = true
         groupAppsByDefault = true

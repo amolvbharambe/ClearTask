@@ -805,6 +805,30 @@ enum HelpCatalog {
                 why: "Old duplicate installers or exports often waste gigabytes silently.",
                 how: "Click Show next to each copy to inspect its folder in Finder before keeping the one you want.",
                 extra: "Identification only — capped at 60 candidate files hashed per scan to stay gentle on SSDs and battery. Never deletes automatically."
+            ),
+            HelpTopic(
+                "nav.guide",
+                title: "Version-Matched End-User Guide",
+                what: "Complete in-app guide automatically stamped with your exact installed Version, Build, Architecture, and What's New.",
+                why: "Gives step-by-step help for installing, upgrading, uninstalling, and using every feature offline.",
+                how: "Open anytime via Sidebar → User Guide or Help → End-User Guide (Shift + Cmd + ?). Click Save Guide (.md) to keep a copy.",
+                extra: "100% offline. Updated on every ClearTask release."
+            ),
+            HelpTopic(
+                "setting.monitoring_mode",
+                title: "Monitoring Mode (Eco vs. Classic)",
+                what: "Lets you choose between Eco Smart-Throttled (default) and Classic Direct Polling.",
+                why: "Eco reduces background work by caching slow disk/battery checks for 10s, throttling self-overhead text to 10s, and pausing the header clock when Paused. Classic refreshes every sensor on every tick.",
+                how: "Leave Eco ON for laptops and everyday use, or switch to Classic if you prefer every-tick sensor reads on a plugged-in desktop.",
+                extra: "Both modes keep the exact same accuracy for live CPU, Memory Pressure, and process lists, and manual Refresh (Cmd + R) always updates immediately."
+            ),
+            HelpTopic(
+                "setting.custom_palette",
+                title: "Accent Colors & Full Custom Palette",
+                what: "Lets you pick from 10 quick-select themes (including AMOLED True Black #000000), 8 accent swatches, or customize every individual surface/text/border color.",
+                why: "Tailors contrast, warmth, and night readability to your eyes and display.",
+                how: "Click any preset or accent swatch, or expand Customize Full Color Palette to tweak Window, Sidebar, Card, Border, Primary Text, Secondary Text, and Accent using macOS color pickers.",
+                extra: "Saved privately on this Mac via UserDefaults. A live readability warning alerts you if text-vs-card contrast drops below 4.5:1. Undo anytime with Reset Custom Colors."
             )
         ]
 

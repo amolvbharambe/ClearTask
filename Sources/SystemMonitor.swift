@@ -30,7 +30,17 @@ enum ProcessActionResult {
     case failure(String)
 }
 
+final class MonitorStatusState: ObservableObject {
+    @Published var overallHealth: HealthLevel = .calm
+    @Published var isCalibrating: Bool = true
+    @Published var lastSampleDate: Date? = nil
+    @Published var lastActionBanner: (message: String, isWarning: Bool)? = nil
+    @Published var selfOverheadText: String = "Calibrating..."
+    @Published var hardwareModel: String = "Mac"
+}
+
 final class SystemMonitor: ObservableObject {
+    let statusState = MonitorStatusState()
     @Published var snapshot = SystemSnapshot()
     @Published var processes: [ProcessEntry] = []
     @Published var groupedApps: [GroupedAppEntry] = []
@@ -77,6 +87,7 @@ final class SystemMonitor: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var sleepStartState: (date: Date, batteryPercent: Int, wasOnAC: Bool)?
     private var lastTrendSaveDate: Date = .distantPast
+    private var lastOverheadUpdateDate: Date = .distantPast
 
     // Previous counters & intelligence rolling state accessed only on sampleQueue
     private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -113,6 +124,7 @@ final class SystemMonitor: ObservableObject {
             self.timebaseNumer = UInt64(tb.numer)
             self.timebaseDenom = UInt64(tb.denom)
         }
+        statusState.hardwareModel = self.hardwareModel
         installSleepWakeObservers()
     }
 
@@ -351,9 +363,10 @@ final class SystemMonitor: ObservableObject {
             snap.loadAverage1m = Self.readLoadAverage1m()
             snap.uptimeSeconds = Self.readSystemUptimeSeconds()
 
-            // 3. Disk Free Space (APFS-friendly, throttled to every 10s unless manual Refresh)
+            // 3. Disk Free Space (APFS-friendly; Eco mode caches 10s unless manual Refresh)
+            let useEco = self.settings?.ecoModeEnabled ?? true
             let diskSpace: (free: UInt64, total: UInt64)
-            if !forceFreshSensors, let cached = self.lastDiskSpaceRead, (nowMono - cached.mono) < 10.0 {
+            if useEco, !forceFreshSensors, let cached = self.lastDiskSpaceRead, (nowMono - cached.mono) < 10.0 {
                 diskSpace = (cached.free, cached.total)
             } else {
                 let fresh = Self.readRootDiskSpace()
@@ -363,9 +376,9 @@ final class SystemMonitor: ObservableObject {
             snap.diskFreeBytes = diskSpace.free
             snap.diskTotalBytes = diskSpace.total
 
-            // 4. Battery & Power (throttled to every 10s unless manual Refresh)
+            // 4. Battery & Power (Eco mode caches 10s unless manual Refresh)
             let power: (hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool)
-            if !forceFreshSensors, let cached = self.lastBatteryRead, (nowMono - cached.mono) < 10.0 {
+            if useEco, !forceFreshSensors, let cached = self.lastBatteryRead, (nowMono - cached.mono) < 10.0 {
                 power = (cached.hasBattery, cached.percent, cached.isCharging, cached.isOnAC)
             } else {
                 let fresh = Self.readBatteryStatus()
@@ -556,6 +569,26 @@ final class SystemMonitor: ObservableObject {
             DispatchQueue.main.async {
                 self.snapshot = snap
                 self.lastSampleDate = now
+                self.statusState.lastSampleDate = now
+                if self.statusState.overallHealth != snap.overallHealth {
+                    self.statusState.overallHealth = snap.overallHealth
+                }
+                if self.statusState.isCalibrating != snap.isCalibrating {
+                    self.statusState.isCalibrating = snap.isCalibrating
+                }
+                let shouldUpdateOverhead = !useEco || forceFreshSensors || self.lastOverheadUpdateDate == .distantPast || now.timeIntervalSince(self.lastOverheadUpdateDate) >= 10.0
+                if shouldUpdateOverhead {
+                    self.lastOverheadUpdateDate = now
+                    let text = String(
+                        format: "%.1f%% CPU • %@ • %.1f ms/scan",
+                        snap.selfCPUPercent,
+                        ByteFormatter.formatBytes(snap.selfMemoryBytes, mode: .auto),
+                        snap.sampleDurationMs
+                    )
+                    if self.statusState.selfOverheadText != text {
+                        self.statusState.selfOverheadText = text
+                    }
+                }
                 self.processes = procs
                 self.groupedApps = grouped
                 self.healthScoreReport = scoreReport
@@ -1629,12 +1662,19 @@ final class SystemMonitor: ObservableObject {
         }
     }
 
+    func dismissBanner() {
+        lastActionBanner = nil
+        statusState.lastActionBanner = nil
+    }
+
     private func setBanner(_ message: String, isWarning: Bool) {
         DispatchQueue.main.async { [weak self] in
             self?.lastActionBanner = (message, isWarning)
+            self?.statusState.lastActionBanner = (message, isWarning)
             DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
                 if self?.lastActionBanner?.message == message {
                     self?.lastActionBanner = nil
+                    self?.statusState.lastActionBanner = nil
                 }
             }
         }

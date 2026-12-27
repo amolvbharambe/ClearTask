@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.4.1"
-    static let buildNumber = 11
+    static let version = "2.5.0"
+    static let buildNumber = 12
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -54,24 +54,37 @@ enum AppInfo {
         ("Cmd + 3", "Open Explain My Mac"),
         ("Cmd + 4", "Open Live Charts"),
         ("Cmd + 5", "Open Diagnostics & Reports"),
+        ("Cmd + 6", "Open End-User Guide"),
+        ("Cmd + ,", "Open Settings"),
+        ("Shift + Cmd + ?", "Open End-User Guide from Help menu"),
         ("Cmd + R", "Refresh readings immediately"),
         ("Cmd + P", "Pause / Resume live monitoring")
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.4.1 (Low-CPU & Steady-Memory Hotfix): Wrapped background scans in autoreleasepool to stop ~115 MB temporary memory swings.",
-        "Cached static process metadata (path, bundle URL, display name, category, and explanation) by PID + start time + name, skipping repeated kernel path lookups for unchanged apps.",
-        "Throttled automatic disk-space and battery reads to every 10s (manual Refresh / Cmd+R still reads instantly).",
-        "Menu Bar popover now mounts lazily only while open, and skips redundant menu bar redraws; header status timer stops when Paused and matches Refresh Speed (≥2s)."
+        "Release 2.5.0 (Low-CPU SwiftUI Isolation, Custom Palette, App Menus & End-User Guide): Isolated ClearTaskApp/MainRootView/AboutView/SettingsView from 2-second monitor publishes so static tabs stop re-laying out the whole window on macOS 27.",
+        "Added Monitoring Mode toggle in Settings → Performance Controls: Eco Smart-Throttled (default) vs. Classic Direct Polling.",
+        "Expanded themes from 4 to 10 quick-select presets (keeping System, Light, Dark, AMOLED True Black #000000), added 8 quick-select Accent swatches, plus a collapsible Full Custom Color Palette editor with live WCAG contrast check and Reset Custom Colors.",
+        "Added native macOS App Menu bar items: ClearTask → Settings… (Cmd + ,) and a full Help menu (End-User Guide, Tips & Tricks, Recent Changes, Version History, Privacy & Trust Center, About).",
+        "Added in-app version-matched End-User Guide (install/upgrade/uninstall, every feature, shortcuts, FAQ, Copy/Save Markdown) and expanded regression tests to 110 assertions."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.5.0",
+            build: 12,
+            date: "2026-12-27",
+            headline: "Low-CPU SwiftUI Isolation, Full Custom Palette, App Menus & End-User Guide",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.4.1",
             build: 11,
             date: "2026-12-27",
             headline: "Low-CPU & Steady-Memory Performance Hotfix",
-            changes: recentChanges
+            changes: [
+                "Wrapped background scans in autoreleasepool, added per-PID static metadata cache, throttled disk/battery polling to 10s, lazy Menu Bar popover mounting, and pause-aware header timer (104/104 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.4.0",

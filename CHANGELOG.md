@@ -1,5 +1,13 @@
 # Changelog
 
+## `v2.5.0 (Build 12)` — 2026-12-27
+- **Low-CPU SwiftUI Redraw Isolation:** Moved `SystemMonitor`, `AlertManager`, `NetworkStateMonitor`, and `MenuBarController` into a non-`ObservableObject` `AppRuntime` container and added tiny `MonitorStatusState` leaf views so `WindowGroup`, `MainRootView`, `About`, `Settings`, `Tips`, `Changes`, and `User Guide` stop re-laying out on every 2-second scan.
+- **Monitoring Mode Toggle (Eco vs. Classic):** Lets users choose between **Eco Smart-Throttled** (default: 10s disk/battery cache, 10s self-overhead readout, pause-aware header clock) and **Classic Direct Polling** inside **Settings → Performance Controls**.
+- **10 Themes, 8 Accent Swatches & Full Custom Color Palette (`ThemeMath.swift`):** Preserves `System`, `Light`, `Dark`, and **AMOLED True Black (`#000000`)**; adds `Ocean Midnight`, `Forest Slate`, `Nord Frost`, `Warm Paper`, `Plum Dusk`, and `High Contrast`; adds 8 quick-select accents + custom picker; adds a full custom palette editor (Window, Sidebar, Card, Subtle Well, Borders, Primary Text, Secondary Text, Accent) with live WCAG contrast warning and **Reset Custom Colors**.
+- **Native macOS App Menu Bar:** Adds **`ClearTask → Settings…` (`Cmd + ,`)**, **`Navigate → End-User Guide` (`Cmd + 6`)**, and a full **`Help`** menu (`End-User Guide` on `Shift + Cmd + ?`, `Tips & Tricks`, `Recent Changes`, `Version History`, `Privacy & Trust Center`, `About`).
+- **In-App Version-Matched End-User Guide (`UserGuideView.swift`):** Dynamically stamped with live Version, Build, Architecture, Track, What's New, install/upgrade/uninstall steps, feature walkthrough, shortcuts, FAQ, and Copy/Save Markdown.
+- Regression tests expanded to **110 tests** (all 104 existing tests preserved).
+
 ## `v2.4.1 (Build 11)` — 2026-12-27
 - **Low-CPU & Steady-Memory Performance Hotfix:**
   - Wrapped `SystemMonitor` background scan loop in `autoreleasepool` to drain temporary macOS objects immediately and eliminate large memory swings.

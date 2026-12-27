@@ -143,7 +143,13 @@ struct MenuBarPopoverView: View {
     let onOpenMain: () -> Void
 
     private var palette: ThemePalette {
-        ThemePalette.resolve(theme: settings.theme, systemScheme: systemScheme)
+        ThemePalette.resolve(
+            theme: settings.theme,
+            systemScheme: systemScheme,
+            accentPreset: settings.accentPreset,
+            useCustomPalette: settings.useCustomPalette,
+            custom: settings.customPalette
+        )
     }
 
     private var topFour: [GroupedAppEntry] {

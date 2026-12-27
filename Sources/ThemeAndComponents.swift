@@ -9,54 +9,250 @@ struct ThemePalette {
     let border: Color
     let primaryText: Color
     let secondaryText: Color
+    let accent: Color
     let isAmoled: Bool
     let isDark: Bool
+    // Raw sRGB values for live pickers & contrast checks
+    let rawBackground: RGBColor
+    let rawSidebarBackground: RGBColor
+    let rawCardBackground: RGBColor
+    let rawCardSubtle: RGBColor
+    let rawBorder: RGBColor
+    let rawPrimaryText: RGBColor
+    let rawSecondaryText: RGBColor
+    let rawAccent: RGBColor
 
-    static func resolve(theme: AppTheme, systemScheme: ColorScheme) -> ThemePalette {
-        switch theme {
-        case .amoled:
-            return ThemePalette(
-                background: Color.black,
-                sidebarBackground: Color(red: 0.03, green: 0.03, blue: 0.04),
-                cardBackground: Color(red: 0.06, green: 0.06, blue: 0.075),
-                cardSubtle: Color(red: 0.10, green: 0.10, blue: 0.12),
-                border: Color(red: 0.18, green: 0.18, blue: 0.21),
-                primaryText: Color(red: 0.96, green: 0.96, blue: 0.97),
-                secondaryText: Color(red: 0.68, green: 0.68, blue: 0.72),
-                isAmoled: true,
-                isDark: true
-            )
-        case .dark:
-            return darkPalette
-        case .light:
-            return lightPalette
-        case .system:
-            return systemScheme == .dark ? darkPalette : lightPalette
-        }
+    init(
+        background: RGBColor,
+        sidebarBackground: RGBColor,
+        cardBackground: RGBColor,
+        cardSubtle: RGBColor,
+        border: RGBColor,
+        primaryText: RGBColor,
+        secondaryText: RGBColor,
+        accent: RGBColor = ThemeMath.parseHex("#2563EB")!,
+        isAmoled: Bool,
+        isDark: Bool
+    ) {
+        self.rawBackground = background
+        self.rawSidebarBackground = sidebarBackground
+        self.rawCardBackground = cardBackground
+        self.rawCardSubtle = cardSubtle
+        self.rawBorder = border
+        self.rawPrimaryText = primaryText
+        self.rawSecondaryText = secondaryText
+        self.rawAccent = accent
+        self.background = Color(red: background.r, green: background.g, blue: background.b)
+        self.sidebarBackground = Color(red: sidebarBackground.r, green: sidebarBackground.g, blue: sidebarBackground.b)
+        self.cardBackground = Color(red: cardBackground.r, green: cardBackground.g, blue: cardBackground.b)
+        self.cardSubtle = Color(red: cardSubtle.r, green: cardSubtle.g, blue: cardSubtle.b)
+        self.border = Color(red: border.r, green: border.g, blue: border.b)
+        self.primaryText = Color(red: primaryText.r, green: primaryText.g, blue: primaryText.b)
+        self.secondaryText = Color(red: secondaryText.r, green: secondaryText.g, blue: secondaryText.b)
+        self.accent = Color(red: accent.r, green: accent.g, blue: accent.b)
+        self.isAmoled = isAmoled
+        self.isDark = isDark
     }
 
+    static func resolve(
+        theme: AppTheme,
+        systemScheme: ColorScheme,
+        accentPreset: AccentPreset = .blue,
+        useCustomPalette: Bool = false,
+        custom: CustomPaletteConfig = .empty
+    ) -> ThemePalette {
+        let base: ThemePalette
+        switch theme {
+        case .amoled:
+            base = amoledPalette
+        case .dark:
+            base = darkPalette
+        case .light:
+            base = lightPalette
+        case .ocean:
+            base = oceanPalette
+        case .forest:
+            base = forestPalette
+        case .nord:
+            base = nordPalette
+        case .warmPaper:
+            base = warmPaperPalette
+        case .plum:
+            base = plumPalette
+        case .highContrast:
+            base = highContrastPalette
+        case .system:
+            base = systemScheme == .dark ? darkPalette : lightPalette
+        }
+
+        let resolvedAccent: RGBColor
+        if accentPreset == .custom, let hex = custom.accentHex, let parsed = ThemeMath.parseHex(hex) {
+            resolvedAccent = parsed
+        } else {
+            resolvedAccent = ThemeMath.parseHex(accentPreset.hex) ?? base.rawAccent
+        }
+
+        guard useCustomPalette else {
+            return ThemePalette(
+                background: base.rawBackground,
+                sidebarBackground: base.rawSidebarBackground,
+                cardBackground: base.rawCardBackground,
+                cardSubtle: base.rawCardSubtle,
+                border: base.rawBorder,
+                primaryText: base.rawPrimaryText,
+                secondaryText: base.rawSecondaryText,
+                accent: resolvedAccent,
+                isAmoled: base.isAmoled,
+                isDark: base.isDark
+            )
+        }
+
+        let bg = custom.backgroundHex.flatMap(ThemeMath.parseHex) ?? base.rawBackground
+        let sb = custom.sidebarBackgroundHex.flatMap(ThemeMath.parseHex) ?? base.rawSidebarBackground
+        let card = custom.cardBackgroundHex.flatMap(ThemeMath.parseHex) ?? base.rawCardBackground
+        let subtle = custom.cardSubtleHex.flatMap(ThemeMath.parseHex) ?? base.rawCardSubtle
+        let brd = custom.borderHex.flatMap(ThemeMath.parseHex) ?? base.rawBorder
+        let txt1 = custom.primaryTextHex.flatMap(ThemeMath.parseHex) ?? base.rawPrimaryText
+        let txt2 = custom.secondaryTextHex.flatMap(ThemeMath.parseHex) ?? base.rawSecondaryText
+        let acc = custom.accentHex.flatMap(ThemeMath.parseHex) ?? resolvedAccent
+        let darkFlag = ThemeMath.isDarkColor(bg)
+        let amoledFlag = bg.r < 0.01 && bg.g < 0.01 && bg.b < 0.01
+
+        return ThemePalette(
+            background: bg,
+            sidebarBackground: sb,
+            cardBackground: card,
+            cardSubtle: subtle,
+            border: brd,
+            primaryText: txt1,
+            secondaryText: txt2,
+            accent: acc,
+            isAmoled: amoledFlag,
+            isDark: darkFlag
+        )
+    }
+
+    static func color(from rgb: RGBColor) -> Color {
+        Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+    }
+
+    static func rgb(from color: Color) -> RGBColor? {
+        guard let ns = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+        return RGBColor(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
+    }
+
+    private static let amoledPalette = ThemePalette(
+        background: RGBColor(r: 0.0, g: 0.0, b: 0.0),
+        sidebarBackground: RGBColor(r: 0.03, g: 0.03, b: 0.04),
+        cardBackground: RGBColor(r: 0.06, g: 0.06, b: 0.075),
+        cardSubtle: RGBColor(r: 0.10, g: 0.10, b: 0.12),
+        border: RGBColor(r: 0.18, g: 0.18, b: 0.21),
+        primaryText: RGBColor(r: 0.96, g: 0.96, b: 0.97),
+        secondaryText: RGBColor(r: 0.68, g: 0.68, b: 0.72),
+        isAmoled: true,
+        isDark: true
+    )
+
     private static let darkPalette = ThemePalette(
-        background: Color(red: 0.11, green: 0.11, blue: 0.13),
-        sidebarBackground: Color(red: 0.13, green: 0.13, blue: 0.15),
-        cardBackground: Color(red: 0.15, green: 0.15, blue: 0.18),
-        cardSubtle: Color(red: 0.19, green: 0.19, blue: 0.22),
-        border: Color.white.opacity(0.11),
-        primaryText: Color.white.opacity(0.94),
-        secondaryText: Color.white.opacity(0.66),
+        background: RGBColor(r: 0.11, g: 0.11, b: 0.13),
+        sidebarBackground: RGBColor(r: 0.13, g: 0.13, b: 0.15),
+        cardBackground: RGBColor(r: 0.15, g: 0.15, b: 0.18),
+        cardSubtle: RGBColor(r: 0.19, g: 0.19, b: 0.22),
+        border: RGBColor(r: 0.28, g: 0.28, b: 0.32),
+        primaryText: RGBColor(r: 0.94, g: 0.94, b: 0.96),
+        secondaryText: RGBColor(r: 0.66, g: 0.66, b: 0.70),
         isAmoled: false,
         isDark: true
     )
 
     private static let lightPalette = ThemePalette(
-        background: Color(red: 0.96, green: 0.96, blue: 0.98),
-        sidebarBackground: Color(red: 0.92, green: 0.93, blue: 0.96),
-        cardBackground: Color.white,
-        cardSubtle: Color(red: 0.95, green: 0.96, blue: 0.98),
-        border: Color.black.opacity(0.09),
-        primaryText: Color(red: 0.10, green: 0.11, blue: 0.14),
-        secondaryText: Color(red: 0.36, green: 0.38, blue: 0.44),
+        background: RGBColor(r: 0.96, g: 0.96, b: 0.98),
+        sidebarBackground: RGBColor(r: 0.92, g: 0.93, b: 0.96),
+        cardBackground: RGBColor(r: 1.0, g: 1.0, b: 1.0),
+        cardSubtle: RGBColor(r: 0.94, g: 0.95, b: 0.97),
+        border: RGBColor(r: 0.85, g: 0.86, b: 0.89),
+        primaryText: RGBColor(r: 0.10, g: 0.11, b: 0.14),
+        secondaryText: RGBColor(r: 0.36, g: 0.38, b: 0.44),
         isAmoled: false,
         isDark: false
+    )
+
+    private static let oceanPalette = ThemePalette(
+        background: RGBColor(r: 0.03, g: 0.07, b: 0.13),
+        sidebarBackground: RGBColor(r: 0.04, g: 0.09, b: 0.16),
+        cardBackground: RGBColor(r: 0.07, g: 0.13, b: 0.22),
+        cardSubtle: RGBColor(r: 0.10, g: 0.18, b: 0.29),
+        border: RGBColor(r: 0.17, g: 0.29, b: 0.43),
+        primaryText: RGBColor(r: 0.91, g: 0.95, b: 0.99),
+        secondaryText: RGBColor(r: 0.60, g: 0.73, b: 0.86),
+        accent: RGBColor(r: 0.08, g: 0.72, b: 0.68),
+        isAmoled: false,
+        isDark: true
+    )
+
+    private static let forestPalette = ThemePalette(
+        background: RGBColor(r: 0.04, g: 0.09, b: 0.07),
+        sidebarBackground: RGBColor(r: 0.06, g: 0.11, b: 0.09),
+        cardBackground: RGBColor(r: 0.08, g: 0.15, b: 0.12),
+        cardSubtle: RGBColor(r: 0.12, g: 0.20, b: 0.16),
+        border: RGBColor(r: 0.20, g: 0.31, b: 0.26),
+        primaryText: RGBColor(r: 0.91, g: 0.97, b: 0.93),
+        secondaryText: RGBColor(r: 0.60, g: 0.76, b: 0.68),
+        accent: RGBColor(r: 0.14, g: 0.72, b: 0.44),
+        isAmoled: false,
+        isDark: true
+    )
+
+    private static let nordPalette = ThemePalette(
+        background: RGBColor(r: 0.14, g: 0.16, b: 0.20),
+        sidebarBackground: RGBColor(r: 0.18, g: 0.20, b: 0.25),
+        cardBackground: RGBColor(r: 0.21, g: 0.24, b: 0.29),
+        cardSubtle: RGBColor(r: 0.26, g: 0.30, b: 0.36),
+        border: RGBColor(r: 0.32, g: 0.37, b: 0.44),
+        primaryText: RGBColor(r: 0.93, g: 0.94, b: 0.96),
+        secondaryText: RGBColor(r: 0.72, g: 0.76, b: 0.84),
+        accent: RGBColor(r: 0.53, g: 0.75, b: 0.82),
+        isAmoled: false,
+        isDark: true
+    )
+
+    private static let warmPaperPalette = ThemePalette(
+        background: RGBColor(r: 0.97, g: 0.95, b: 0.91),
+        sidebarBackground: RGBColor(r: 0.93, g: 0.90, b: 0.84),
+        cardBackground: RGBColor(r: 1.0, g: 0.99, b: 0.96),
+        cardSubtle: RGBColor(r: 0.95, g: 0.92, b: 0.87),
+        border: RGBColor(r: 0.83, g: 0.79, b: 0.72),
+        primaryText: RGBColor(r: 0.17, g: 0.14, b: 0.12),
+        secondaryText: RGBColor(r: 0.44, g: 0.39, b: 0.34),
+        accent: RGBColor(r: 0.78, g: 0.43, b: 0.10),
+        isAmoled: false,
+        isDark: false
+    )
+
+    private static let plumPalette = ThemePalette(
+        background: RGBColor(r: 0.08, g: 0.05, b: 0.11),
+        sidebarBackground: RGBColor(r: 0.11, g: 0.07, b: 0.15),
+        cardBackground: RGBColor(r: 0.14, g: 0.09, b: 0.19),
+        cardSubtle: RGBColor(r: 0.19, g: 0.13, b: 0.25),
+        border: RGBColor(r: 0.30, g: 0.22, b: 0.38),
+        primaryText: RGBColor(r: 0.96, g: 0.92, b: 0.98),
+        secondaryText: RGBColor(r: 0.74, g: 0.65, b: 0.82),
+        accent: RGBColor(r: 0.66, g: 0.33, b: 0.97),
+        isAmoled: false,
+        isDark: true
+    )
+
+    private static let highContrastPalette = ThemePalette(
+        background: RGBColor(r: 0.0, g: 0.0, b: 0.0),
+        sidebarBackground: RGBColor(r: 0.0, g: 0.0, b: 0.0),
+        cardBackground: RGBColor(r: 0.05, g: 0.05, b: 0.05),
+        cardSubtle: RGBColor(r: 0.12, g: 0.12, b: 0.12),
+        border: RGBColor(r: 0.85, g: 0.85, b: 0.85),
+        primaryText: RGBColor(r: 1.0, g: 1.0, b: 1.0),
+        secondaryText: RGBColor(r: 0.88, g: 0.88, b: 0.88),
+        accent: RGBColor(r: 0.25, g: 0.65, b: 1.0),
+        isAmoled: true,
+        isDark: true
     )
 }
 
@@ -64,8 +260,23 @@ extension AppTheme {
     var preferredColorScheme: ColorScheme? {
         switch self {
         case .system: return nil
-        case .light: return .light
-        case .dark, .amoled: return .dark
+        case .light, .warmPaper: return .light
+        case .dark, .amoled, .ocean, .forest, .nord, .plum, .highContrast: return .dark
+        }
+    }
+
+    var swatchRGB: RGBColor {
+        switch self {
+        case .system: return RGBColor(r: 0.32, g: 0.48, b: 0.78)
+        case .light: return RGBColor(r: 0.96, g: 0.96, b: 0.98)
+        case .dark: return RGBColor(r: 0.14, g: 0.14, b: 0.17)
+        case .amoled: return RGBColor(r: 0.0, g: 0.0, b: 0.0)
+        case .ocean: return RGBColor(r: 0.04, g: 0.18, b: 0.30)
+        case .forest: return RGBColor(r: 0.06, g: 0.24, b: 0.16)
+        case .nord: return RGBColor(r: 0.25, g: 0.31, b: 0.39)
+        case .warmPaper: return RGBColor(r: 0.95, g: 0.90, b: 0.80)
+        case .plum: return RGBColor(r: 0.24, g: 0.12, b: 0.33)
+        case .highContrast: return RGBColor(r: 0.02, g: 0.02, b: 0.02)
         }
     }
 }

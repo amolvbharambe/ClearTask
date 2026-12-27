@@ -2,57 +2,192 @@ import AppKit
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var monitor: SystemMonitor
+    let monitor: SystemMonitor
+    @ObservedObject var status: MonitorStatusState
     @ObservedObject var settings: AppSettings
     let palette: ThemePalette
     let onMenuBarToggle: (Bool) -> Void
+    let onOpenTab: (SidebarTab) -> Void
 
     @State private var showResetConfirm = false
+    @State private var showCustomPaletteEditor = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SectionHeaderRow(
-                    "Settings & Preferences",
-                    subtitle: "All changes apply immediately and save privately on this Mac.",
-                    helpKey: "nav.settings",
-                    palette: palette
-                )
+                HStack {
+                    SectionHeaderRow(
+                        "Settings & Preferences",
+                        subtitle: "All changes apply immediately and save privately on this Mac.",
+                        helpKey: "nav.settings",
+                        palette: palette
+                    )
+                    Button("Open End-User Guide") {
+                        onOpenTab(.guide)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
 
-                // Appearance / Themes
+                // Appearance / Themes & Custom Palette
                 ClearCard(palette: palette) {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
                         SectionHeaderRow(
-                            "Appearance & Theme",
-                            subtitle: "Includes AMOLED True Black (#000000) for dark rooms and OLED displays.",
-                            helpKey: "setting.theme",
+                            "Appearance, Quick-Select Themes & Custom Palette",
+                            subtitle: "Includes AMOLED True Black (#000000), 10 quick presets, 8 accent colors, and full custom color editing.",
+                            helpKey: "setting.custom_palette",
                             palette: palette
                         )
-                        HStack(spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 8)], spacing: 8) {
                             ForEach(AppTheme.allCases) { theme in
                                 Button {
                                     settings.theme = theme
                                 } label: {
                                     HStack(spacing: 6) {
                                         Circle()
-                                            .fill(theme == .amoled ? Color.black : (theme == .light ? Color.white : (theme == .dark ? Color.gray : Color.accentColor)))
-                                            .frame(width: 12, height: 12)
+                                            .fill(ThemePalette.color(from: theme.swatchRGB))
+                                            .frame(width: 13, height: 13)
                                             .overlay(Circle().stroke(palette.border, lineWidth: 1))
                                         Text(theme.rawValue)
                                             .font(.system(size: 12, weight: settings.theme == theme ? .semibold : .regular))
+                                            .foregroundColor(palette.primaryText)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(settings.theme == theme ? Color.accentColor.opacity(0.2) : palette.cardSubtle)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(settings.theme == theme ? palette.accent.opacity(0.22) : palette.cardSubtle)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8)
-                                            .stroke(settings.theme == theme ? Color.accentColor : palette.border, lineWidth: 1)
+                                            .stroke(settings.theme == theme ? palette.accent : palette.border, lineWidth: 1)
                                     )
                                     .cornerRadius(8)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
+
+                        // Quick-Select Accent Swatches + Custom Accent
+                        HStack(spacing: 10) {
+                            Text("Accent:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            ForEach(AccentPreset.allCases.filter { $0 != .custom }) { preset in
+                                let rgb = ThemeMath.parseHex(preset.hex) ?? RGBColor(r: 0.15, g: 0.39, b: 0.92)
+                                Button {
+                                    settings.accentPreset = preset
+                                    var updated = settings.customPalette
+                                    updated.accentHex = preset.hex
+                                    settings.customPalette = updated
+                                } label: {
+                                    Circle()
+                                        .fill(ThemePalette.color(from: rgb))
+                                        .frame(width: 20, height: 20)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(settings.accentPreset == preset ? palette.primaryText : Color.clear, lineWidth: 2)
+                                                .padding(-2)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .help("Accent: \(preset.rawValue)")
+                                .accessibilityLabel("Accent color \(preset.rawValue)")
+                            }
+                            ColorPicker(
+                                "Custom",
+                                selection: Binding(
+                                    get: { palette.accent },
+                                    set: { newColor in
+                                        if let rgb = ThemePalette.rgb(from: newColor) {
+                                            var updated = settings.customPalette
+                                            updated.accentHex = ThemeMath.formatHex(rgb)
+                                            settings.customPalette = updated
+                                            settings.accentPreset = .custom
+                                        }
+                                    }
+                                ),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                            .help("Pick any custom accent color")
+                            Spacer()
+                        }
+
+                        DisclosureGroup("Customize Full Color Palette", isExpanded: $showCustomPaletteEditor) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                let ratio = ThemeMath.contrastRatio(palette.rawPrimaryText, palette.rawCardBackground)
+                                let readable = ratio >= 4.5
+                                HStack(spacing: 12) {
+                                    Toggle("Enable custom palette overrides", isOn: $settings.useCustomPalette)
+                                        .toggleStyle(.checkbox)
+                                    Text(String(format: readable ? "Contrast OK (%.1f:1)" : "Low contrast warning (%.1f:1)", ratio))
+                                        .font(.caption2)
+                                        .fontWeight(.semibold)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background((readable ? Color.green : Color.red).opacity(0.14))
+                                        .foregroundColor(readable ? .green : .red)
+                                        .cornerRadius(6)
+                                    Spacer()
+                                }
+
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                                    paletteColorPicker("Window Background", current: palette.rawBackground) { hex in
+                                        var c = settings.customPalette; c.backgroundHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Sidebar Background", current: palette.rawSidebarBackground) { hex in
+                                        var c = settings.customPalette; c.sidebarBackgroundHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Card Background", current: palette.rawCardBackground) { hex in
+                                        var c = settings.customPalette; c.cardBackgroundHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Card Subtle Well", current: palette.rawCardSubtle) { hex in
+                                        var c = settings.customPalette; c.cardSubtleHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Borders", current: palette.rawBorder) { hex in
+                                        var c = settings.customPalette; c.borderHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Primary Text", current: palette.rawPrimaryText) { hex in
+                                        var c = settings.customPalette; c.primaryTextHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Secondary Text", current: palette.rawSecondaryText) { hex in
+                                        var c = settings.customPalette; c.secondaryTextHex = hex; settings.customPalette = c; settings.useCustomPalette = true
+                                    }
+                                    paletteColorPicker("Accent Color", current: palette.rawAccent) { hex in
+                                        var c = settings.customPalette; c.accentHex = hex; settings.customPalette = c; settings.accentPreset = .custom; settings.useCustomPalette = true
+                                    }
+                                }
+
+                                HStack(spacing: 10) {
+                                    Button("Copy Current Preset as Base") {
+                                        settings.customPalette = CustomPaletteConfig(
+                                            backgroundHex: ThemeMath.formatHex(palette.rawBackground),
+                                            sidebarBackgroundHex: ThemeMath.formatHex(palette.rawSidebarBackground),
+                                            cardBackgroundHex: ThemeMath.formatHex(palette.rawCardBackground),
+                                            cardSubtleHex: ThemeMath.formatHex(palette.rawCardSubtle),
+                                            borderHex: ThemeMath.formatHex(palette.rawBorder),
+                                            primaryTextHex: ThemeMath.formatHex(palette.rawPrimaryText),
+                                            secondaryTextHex: ThemeMath.formatHex(palette.rawSecondaryText),
+                                            accentHex: ThemeMath.formatHex(palette.rawAccent)
+                                        )
+                                        settings.useCustomPalette = true
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+
+                                    Button("Reset Custom Colors") {
+                                        settings.useCustomPalette = false
+                                        settings.customPalette = .empty
+                                        settings.accentPreset = .blue
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    Spacer()
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+
                         HStack {
                             Toggle("Larger Text (Readability Mode — increases dynamic text sizes)", isOn: $settings.largerTextMode)
                             HelpButton(topicID: "setting.larger_text", size: 13)
@@ -214,19 +349,28 @@ struct SettingsView: View {
                             }
                         }
 
+                        HStack(spacing: 12) {
+                            Text("Monitoring Mode:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Picker("", selection: $settings.ecoModeEnabled) {
+                                Text("Eco Smart-Throttled (Recommended)").tag(true)
+                                Text("Classic Direct Polling").tag(false)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 340)
+                            HelpButton(topicID: "setting.monitoring_mode", size: 13)
+                            Spacer()
+                        }
+
                         Divider().opacity(0.5)
 
                         HStack(spacing: 10) {
                             Image(systemName: "speedometer")
                                 .foregroundColor(.green)
-                            Text(String(
-                                format: "ClearTask self-overhead: %.1f%% CPU • %@ • %.1f ms/scan",
-                                monitor.snapshot.selfCPUPercent,
-                                ByteFormatter.formatBytes(monitor.snapshot.selfMemoryBytes, mode: settings.memoryUnitMode),
-                                monitor.snapshot.sampleDurationMs
-                            ))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(palette.secondaryText)
+                            Text("ClearTask self-overhead: \(status.selfOverheadText)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(palette.secondaryText)
                             HelpButton(topicID: "metric.self_overhead", size: 12)
                             Spacer()
                         }
@@ -331,6 +475,36 @@ struct SettingsView: View {
         } message: {
             Text("This only resets ClearTask's own preferences back to default. None of your Mac settings, apps, or files are touched.")
         }
+    }
+
+    @ViewBuilder
+    private func paletteColorPicker(_ label: String, current: RGBColor, onChange: @escaping (String) -> Void) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundColor(palette.secondaryText)
+            Spacer()
+            Text(ThemeMath.formatHex(current))
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(palette.secondaryText)
+            ColorPicker(
+                label,
+                selection: Binding(
+                    get: { ThemePalette.color(from: current) },
+                    set: { color in
+                        if let rgb = ThemePalette.rgb(from: color) {
+                            onChange(ThemeMath.formatHex(rgb))
+                        }
+                    }
+                ),
+                supportsOpacity: false
+            )
+            .labelsHidden()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(palette.cardSubtle)
+        .cornerRadius(6)
     }
 }
 
@@ -441,7 +615,7 @@ struct TipsAndTricksView: View {
 
 struct ChangesView: View {
     let palette: ThemePalette
-    @State private var selectedSection = 0
+    @Binding var selectedSection: Int
 
     var body: some View {
         ScrollView {
@@ -519,8 +693,9 @@ struct ChangesView: View {
 // MARK: - About View
 
 struct AboutView: View {
-    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var status: MonitorStatusState
     let palette: ThemePalette
+    let onOpenTab: (SidebarTab) -> Void
     @State private var copiedNotice = false
 
     var body: some View {
@@ -567,7 +742,7 @@ struct AboutView: View {
                                 Track: \(AppInfo.releaseTrack)
                                 Architecture: \(AppInfo.architectureName)
                                 System: \(AppInfo.macOSVersionString)
-                                Model: \(monitor.snapshot.hardwareModel)
+                                Model: \(status.hardwareModel)
                                 Author: \(AppInfo.authorName)
                                 """
                                 NSPasteboard.general.clearContents()
@@ -578,6 +753,11 @@ struct AboutView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
+                            Button("Open End-User Guide") {
+                                onOpenTab(.guide)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                             if copiedNotice {
                                 Text("Copied!")
                                     .font(.caption2)
@@ -596,17 +776,9 @@ struct AboutView: View {
                         infoRow("Release Date", AppInfo.releaseDate)
                         infoRow("Architecture", AppInfo.architectureName)
                         infoRow("macOS Running", AppInfo.macOSVersionString)
-                        infoRow("Mac Model", monitor.snapshot.hardwareModel)
+                        infoRow("Mac Model", status.hardwareModel)
                         infoRow("Minimum OS", AppInfo.minimumMacOS)
-                        infoRow(
-                            "Self-Overhead",
-                            String(
-                                format: "%.1f%% CPU • %@ • %.1f ms/scan",
-                                monitor.snapshot.selfCPUPercent,
-                                ByteFormatter.formatBytes(monitor.snapshot.selfMemoryBytes, mode: .auto),
-                                monitor.snapshot.sampleDurationMs
-                            )
-                        )
+                        infoRow("Self-Overhead", status.selfOverheadText)
                         infoRow("Privacy", "100% offline — no internet access, accounts, ads, or analytics.")
                         if let repo = AppInfo.repositoryURL, let url = URL(string: repo) {
                             HStack {

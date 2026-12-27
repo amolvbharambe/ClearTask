@@ -13,6 +13,15 @@ final class ClearTaskAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Non-ObservableObject runtime container so WindowGroup & MainRootView NEVER
+/// re-layout on every 2-second SystemMonitor tick.
+final class AppRuntime {
+    let alertManager = AlertManager()
+    let monitor = SystemMonitor()
+    let networkState = NetworkStateMonitor()
+    let menuBarController = MenuBarController()
+}
+
 struct PendingQuitRequest: Identifiable {
     let id = UUID()
     let pid: Int32
@@ -37,19 +46,24 @@ enum ActiveMainAlert: Identifiable {
 struct ClearTaskApp: App {
     @NSApplicationDelegateAdaptor(ClearTaskAppDelegate.self) private var appDelegate
     @StateObject private var settings = AppSettings()
-    @StateObject private var alertManager = AlertManager()
-    @StateObject private var monitor = SystemMonitor()
-    @StateObject private var networkState = NetworkStateMonitor()
-    private let menuBarController = MenuBarController()
+    private let runtime = AppRuntime()
+
+    private func bringMainWindowToFront() {
+        NSApp.setActivationPolicy(.regular)
+        if let win = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            win.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     var body: some Scene {
         WindowGroup(AppInfo.appName) {
             MainRootView(
-                monitor: monitor,
+                monitor: runtime.monitor,
                 settings: settings,
-                alertManager: alertManager,
-                networkState: networkState,
-                menuBarController: menuBarController
+                alertManager: runtime.alertManager,
+                networkState: runtime.networkState,
+                menuBarController: runtime.menuBarController
             )
             .preferredColorScheme(settings.theme.preferredColorScheme)
             .dynamicTypeSize(settings.largerTextMode ? .xxLarge : .large)
@@ -59,13 +73,9 @@ struct ClearTaskApp: App {
                 appDelegate.shouldKeepAliveOnWindowClose = { [weak capturedSettings] in
                     capturedSettings?.showMenuBarMonitor ?? false
                 }
-                monitor.attach(settings: settings, alertManager: alertManager)
-                menuBarController.configure(monitor: monitor, settings: settings) {
-                    NSApp.setActivationPolicy(.regular)
-                    if let win = NSApp.windows.first(where: { $0.canBecomeMain }) {
-                        win.makeKeyAndOrderFront(nil)
-                    }
-                    NSApp.activate(ignoringOtherApps: true)
+                runtime.monitor.attach(settings: settings, alertManager: runtime.alertManager)
+                runtime.menuBarController.configure(monitor: runtime.monitor, settings: settings) {
+                    bringMainWindowToFront()
                 }
             }
         }
@@ -73,46 +83,101 @@ struct ClearTaskApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About \(AppInfo.appName) (\(AppInfo.versionDisplay))") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectAboutTab, object: nil)
                 }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.settings.rawValue)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
             CommandMenu("Navigate") {
                 Button("Overview") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.overview.rawValue)
                 }
                 .keyboardShortcut("1", modifiers: .command)
 
                 Button("Apps & Tasks") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.apps.rawValue)
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
                 Button("Explain My Mac") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.advisor.rawValue)
                 }
                 .keyboardShortcut("3", modifiers: .command)
 
                 Button("Live Charts") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.charts.rawValue)
                 }
                 .keyboardShortcut("4", modifiers: .command)
 
                 Button("Diagnostics & Reports") {
+                    bringMainWindowToFront()
                     NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.diagnostics.rawValue)
                 }
                 .keyboardShortcut("5", modifiers: .command)
+
+                Button("End-User Guide") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.guide.rawValue)
+                }
+                .keyboardShortcut("6", modifiers: .command)
             }
             CommandMenu("Monitor") {
                 Button("Refresh Now") {
-                    monitor.refreshNow(forceFreshSensors: true)
+                    runtime.monitor.refreshNow(forceFreshSensors: true)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
                 Button(settings.isPaused ? "Resume Monitoring" : "Pause Monitoring") {
                     settings.isPaused.toggle()
-                    monitor.restartTimer()
+                    runtime.monitor.restartTimer()
                 }
                 .keyboardShortcut("p", modifiers: .command)
+            }
+            CommandGroup(replacing: .help) {
+                Button("\(AppInfo.appName) End-User Guide (\(AppInfo.versionDisplay))…") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.guide.rawValue)
+                }
+                .keyboardShortcut("?", modifiers: [.command, .shift])
+
+                Button("Tips & Tricks") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.tips.rawValue)
+                }
+
+                Divider()
+
+                Button("Recent Changes (\(AppInfo.versionDisplay))") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectChangesSection, object: 0)
+                }
+
+                Button("Version History") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectChangesSection, object: 1)
+                }
+
+                Button("Privacy & Trust Center") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectTab, object: SidebarTab.privacy.rawValue)
+                }
+
+                Divider()
+
+                Button("About \(AppInfo.appName) (\(AppInfo.versionDisplay))") {
+                    bringMainWindowToFront()
+                    NotificationCenter.default.post(name: .ctSelectAboutTab, object: nil)
+                }
             }
         }
     }
@@ -121,33 +186,137 @@ struct ClearTaskApp: App {
 extension Notification.Name {
     static let ctSelectAboutTab = Notification.Name("com.amolvbharambe.cleartask.selectAboutTab")
     static let ctSelectTab = Notification.Name("com.amolvbharambe.cleartask.selectTab")
+    static let ctSelectChangesSection = Notification.Name("com.amolvbharambe.cleartask.selectChangesSection")
+}
+
+// MARK: - Isolated Leaf Views (Only these redraw on live ticks)
+
+private struct ActionBannerLeafView: View {
+    @ObservedObject var status: MonitorStatusState
+    let palette: ThemePalette
+    let onDismiss: () -> Void
+
+    var body: some View {
+        if let banner = status.lastActionBanner {
+            HStack(spacing: 8) {
+                Image(systemName: banner.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundColor(banner.isWarning ? .orange : .green)
+                Text(banner.message)
+                    .font(.callout)
+                    .foregroundColor(palette.primaryText)
+                Spacer()
+                Button("Dismiss", action: onDismiss)
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundColor(palette.accent)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(banner.isWarning ? Color.orange.opacity(0.14) : Color.green.opacity(0.14))
+            Divider().opacity(0.4)
+        }
+    }
+}
+
+private struct SidebarStatusBadgeLeafView: View {
+    @ObservedObject var status: MonitorStatusState
+
+    var body: some View {
+        StatusBadge(level: status.overallHealth, customText: status.overallHealth.rawValue)
+    }
+}
+
+private struct DataQualityPillLeafView: View {
+    @ObservedObject var status: MonitorStatusState
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        if settings.isPaused {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 7, height: 7)
+                Text("Paused")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.orange)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.orange.opacity(0.13))
+            .cornerRadius(999)
+            .accessibilityLabel("Data quality Paused")
+        } else {
+            let interval = settings.ecoModeEnabled ? max(2.0, settings.refreshInterval) : 1.0
+            TimelineView(.periodic(from: .now, by: interval)) { context in
+                let freshness = TelemetryMath.evaluateFreshness(
+                    lastSampleDate: status.lastSampleDate,
+                    refreshInterval: settings.refreshInterval,
+                    isPaused: settings.isPaused,
+                    isCalibrating: status.isCalibrating,
+                    now: context.date
+                )
+                let ageSec = status.lastSampleDate.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
+                let color: Color = {
+                    switch freshness {
+                    case .live: return .green
+                    case .calibrating: return .blue
+                    case .aging, .paused: return .orange
+                    case .stale: return .red
+                    }
+                }()
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7, height: 7)
+                    Text(freshness == .calibrating
+                         ? "Calibrating..."
+                         : "\(freshness.rawValue) • \(ageSec)s ago")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(color)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(color.opacity(0.13))
+                .cornerRadius(999)
+                .accessibilityLabel("Data quality \(freshness.rawValue), last updated \(ageSec) seconds ago")
+            }
+            .id("\(settings.ecoModeEnabled)-\(settings.refreshInterval)")
+        }
+    }
 }
 
 struct MainRootView: View {
-    @ObservedObject var monitor: SystemMonitor
+    let monitor: SystemMonitor
     @ObservedObject var settings: AppSettings
-    @ObservedObject var alertManager: AlertManager
-    @ObservedObject var networkState: NetworkStateMonitor
+    let alertManager: AlertManager
+    let networkState: NetworkStateMonitor
     let menuBarController: MenuBarController
     @Environment(\.colorScheme) private var systemScheme
 
     @State private var selectedTab: SidebarTab = .overview
+    @State private var changesSection: Int = 0
     @State private var activeAlert: ActiveMainAlert? = nil
 
     private var palette: ThemePalette {
-        ThemePalette.resolve(theme: settings.theme, systemScheme: systemScheme)
+        ThemePalette.resolve(
+            theme: settings.theme,
+            systemScheme: systemScheme,
+            accentPreset: settings.accentPreset,
+            useCustomPalette: settings.useCustomPalette,
+            custom: settings.customPalette
+        )
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            // Custom theme-safe sidebar (keeps pure #000000 AMOLED consistent!)
+            // Custom theme-safe sidebar (keeps pure #000000 AMOLED & custom palettes consistent!)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 9)
                             .fill(
                                 LinearGradient(
-                                    colors: [Color.blue, Color.teal],
+                                    colors: [palette.accent, Color.teal],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
@@ -187,6 +356,7 @@ struct MainRootView: View {
 
                         sidebarSectionLabel("GUIDE & APP")
                         sidebarItem(.privacy)
+                        sidebarItem(.guide)
                         sidebarItem(.tips)
                         sidebarItem(.changes)
                         sidebarItem(.settings)
@@ -198,11 +368,11 @@ struct MainRootView: View {
 
                 Spacer()
 
-                // Compact live status footer
+                // Compact live status footer (isolated leaf badge)
                 ClearCard(palette: palette, padding: 10) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            StatusBadge(level: monitor.snapshot.overallHealth, customText: monitor.snapshot.overallHealth.rawValue)
+                            SidebarStatusBadgeLeafView(status: monitor.statusState)
                             Spacer()
                             Button {
                                 monitor.refreshNow(forceFreshSensors: true)
@@ -238,26 +408,8 @@ struct MainRootView: View {
 
             // Main Content Pane
             VStack(spacing: 0) {
-                // Action feedback banner
-                if let banner = monitor.lastActionBanner {
-                    HStack(spacing: 8) {
-                        Image(systemName: banner.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .foregroundColor(banner.isWarning ? .orange : .green)
-                        Text(banner.message)
-                            .font(.callout)
-                            .foregroundColor(palette.primaryText)
-                        Spacer()
-                        Button("Dismiss") {
-                            monitor.lastActionBanner = nil
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundColor(.accentColor)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(banner.isWarning ? Color.orange.opacity(0.14) : Color.green.opacity(0.14))
-                    Divider().opacity(0.4)
+                ActionBannerLeafView(status: monitor.statusState, palette: palette) {
+                    monitor.dismissBanner()
                 }
 
                 // Top compact header bar
@@ -269,56 +421,7 @@ struct MainRootView: View {
 
                     Spacer()
 
-                    if settings.isPaused {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 7, height: 7)
-                            Text("Paused")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.orange)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.13))
-                        .cornerRadius(999)
-                        .accessibilityLabel("Data quality Paused")
-                    } else {
-                        TimelineView(.periodic(from: .now, by: max(2.0, settings.refreshInterval))) { context in
-                            let status = TelemetryMath.evaluateFreshness(
-                                lastSampleDate: monitor.lastSampleDate,
-                                refreshInterval: settings.refreshInterval,
-                                isPaused: settings.isPaused,
-                                isCalibrating: monitor.snapshot.isCalibrating,
-                                now: context.date
-                            )
-                            let ageSec = monitor.lastSampleDate.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
-                            let color: Color = {
-                                switch status {
-                                case .live: return .green
-                                case .calibrating: return .blue
-                                case .aging, .paused: return .orange
-                                case .stale: return .red
-                                }
-                            }()
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(color)
-                                    .frame(width: 7, height: 7)
-                                Text(status == .calibrating
-                                     ? "Calibrating..."
-                                     : "\(status.rawValue) • \(ageSec)s ago")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(color)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(color.opacity(0.13))
-                            .cornerRadius(999)
-                            .accessibilityLabel("Data quality \(status.rawValue), last updated \(ageSec) seconds ago")
-                        }
-                        .id(settings.refreshInterval)
-                    }
+                    DataQualityPillLeafView(status: monitor.statusState, settings: settings)
                     HelpButton(topicID: "data.quality", size: 13)
 
                     Button {
@@ -406,33 +509,51 @@ struct MainRootView: View {
                             alertManager: alertManager,
                             palette: palette
                         )
+                    case .guide:
+                        UserGuideView(
+                            palette: palette,
+                            onOpenTab: { tab in selectedTab = tab }
+                        )
                     case .tips:
                         TipsAndTricksView(palette: palette)
                     case .changes:
-                        ChangesView(palette: palette)
+                        ChangesView(palette: palette, selectedSection: $changesSection)
                     case .settings:
                         SettingsView(
                             monitor: monitor,
+                            status: monitor.statusState,
                             settings: settings,
                             palette: palette,
                             onMenuBarToggle: { enabled in
                                 menuBarController.setEnabled(enabled)
-                            }
+                            },
+                            onOpenTab: { tab in selectedTab = tab }
                         )
                     case .about:
-                        AboutView(monitor: monitor, palette: palette)
+                        AboutView(
+                            status: monitor.statusState,
+                            palette: palette,
+                            onOpenTab: { tab in selectedTab = tab }
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(palette.background)
         }
+        .tint(palette.accent)
         .onReceive(NotificationCenter.default.publisher(for: .ctSelectAboutTab)) { _ in
             selectedTab = .about
         }
         .onReceive(NotificationCenter.default.publisher(for: .ctSelectTab)) { note in
             if let raw = note.object as? String, let tab = SidebarTab(rawValue: raw) {
                 selectedTab = tab
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ctSelectChangesSection)) { note in
+            if let idx = note.object as? Int {
+                changesSection = idx
+                selectedTab = .changes
             }
         }
         .alert(item: $activeAlert) { alert in
@@ -494,7 +615,7 @@ struct MainRootView: View {
             HStack(spacing: 9) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(isSelected ? .white : .accentColor)
+                    .foregroundColor(isSelected ? .white : palette.accent)
                     .frame(width: 18)
                 Text(tab.rawValue)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
@@ -503,7 +624,7 @@ struct MainRootView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(isSelected ? Color.accentColor : Color.clear)
+            .background(isSelected ? palette.accent : Color.clear)
             .cornerRadius(8)
         }
         .buttonStyle(.plain)

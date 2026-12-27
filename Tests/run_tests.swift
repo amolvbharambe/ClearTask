@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.4.1 (Build 11) Full Regression Tests...")
+        print("Running ClearTask v2.5.0 (Build 12) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -690,6 +690,22 @@ do {
     ])
     expectEqual("Groups verified duplicate hash into 1 group", dups.count == 1, true)
     expectEqual("Computes wasted bytes = 1 copy (100 MB)", dups.first?.wastedBytes == 100_000_000, true)
+}
+
+// 22. Release 2.5.0: ThemeMath (hex parsing, formatting, WCAG contrast, CustomPaletteConfig)
+do {
+    let black = ThemeMath.parseHex("#000000")
+    let white = ThemeMath.parseHex("FFFFFF")
+    expectEqual("Parses #000000 and FFFFFF validly", black != nil && white != nil, true)
+    expectEqual("Rejects malformed hex string", ThemeMath.parseHex("#12ZZ99") == nil, true)
+    expectEqual("Formats hex uppercase", ThemeMath.formatHex(RGBColor(r: 0.0, g: 1.0, b: 0.0)) == "#00FF00", true)
+    if let b = black, let w = white {
+        expectEqual("White on black passes readability (>= 4.5)", ThemeMath.isReadableContrast(w, on: b), true)
+        expectEqual("Nearly identical grays fail readability", !ThemeMath.isReadableContrast(RGBColor(r: 0.5, g: 0.5, b: 0.5), on: RGBColor(r: 0.52, g: 0.52, b: 0.52)), true)
+    }
+    let cfg = CustomPaletteConfig(backgroundHex: "#000000", primaryTextHex: "#FFFFFF", accentHex: "#0D9488")
+    let roundtrip = CustomPaletteConfig.decode(from: cfg.encode())
+    expectEqual("CustomPaletteConfig encodes/decodes cleanly", roundtrip == cfg, true)
 }
 
         print("")
