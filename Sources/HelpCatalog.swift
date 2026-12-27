@@ -818,7 +818,7 @@ enum HelpCatalog {
                 "setting.monitoring_mode",
                 title: "Monitoring Mode (Eco vs. Classic)",
                 what: "Lets you choose between Eco Smart-Throttled (default) and Classic Direct Polling.",
-                why: "Eco reduces background work by caching slow disk/battery checks for 10s, throttling self-overhead text to 10s, and pausing the header clock when Paused. Classic refreshes every sensor on every tick.",
+                why: "Eco reduces CPU and RAM by caching running apps & slow sensors (10s), throttling self-overhead text (10s), pausing the header clock when Paused, and using crisp non-animated bars/lines. Classic refreshes every sensor on every tick with full animations and chart fills.",
                 how: "Leave Eco ON for laptops and everyday use, or switch to Classic if you prefer every-tick sensor reads on a plugged-in desktop.",
                 extra: "Both modes keep the exact same accuracy for live CPU, Memory Pressure, and process lists, and manual Refresh (Cmd + R) always updates immediately."
             ),

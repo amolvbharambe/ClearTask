@@ -13,7 +13,8 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.5.1 Build 13`)
+## Key Features (`v2.5.2 Build 14`)
+- **Low-CPU Overview & Charts in Default Eco Mode (`v2.5.2`):** Default Eco mode skips heavy progress-bar animations and chart polygon fills (plus a lighter 2-row `HStack`/`VStack` card grid and medium icon interpolation) to cut Overview CPU from ~`20%` down to ~`3.7–5.2%` and RAM by ~`129 MB` (`~234 MB → ~107 MB`), while Classic mode keeps full animations and fills.
 - **Event-Driven Running-Apps Cache (`v2.5.1`):** Replaces per-tick `NSWorkspace.shared.runningApplications` LaunchServices IPC polling in Eco mode with instant `didLaunch`/`didTerminate` notification caching (Classic mode keeps direct polling; manual Refresh rebuilds immediately).
 - **Low-CPU SwiftUI Redraw Isolation & Monitoring Mode Toggle:** Isolates `WindowGroup`, `MainRootView`, `About`, and `Settings` from 2-second monitor updates so static tabs stay calm; lets users toggle between **Eco Smart-Throttled** (default) and **Classic Direct Polling** inside **Settings → Performance Controls**.
 - **10 Quick-Select Themes, 8 Accent Swatches & Full Custom Color Palette:** Keeps `System`, `Light`, `Dark`, and **AMOLED True Black (`#000000`)**, adds `Ocean Midnight`, `Forest Slate`, `Nord Frost`, `Warm Paper`, `Plum Dusk`, and `High Contrast`, 8 accent swatches + custom picker, and a full color-palette editor with live WCAG contrast check and **Reset Custom Colors**.
@@ -74,7 +75,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.5.1_Build13_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.5.2_Build14_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

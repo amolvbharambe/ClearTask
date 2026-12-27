@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.5.1"
-    static let buildNumber = 13
+    static let version = "2.5.2"
+    static let buildNumber = 14
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,18 +62,28 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.5.1 (Main-Thread LaunchServices CPU Fix): Replaced per-tick NSWorkspace.shared.runningApplications IPC polling with an event-driven app metadata cache (NSWorkspace launch/terminate notifications) in Eco mode — eliminates the ~160 ms/3s main-thread CPU hotspot found via macOS sample profiling.",
-        "Classic Direct Polling mode keeps full every-tick NSWorkspace scanning, and manual Refresh (Cmd + R) always rebuilds the cache immediately.",
+        "Release 2.5.2 (Default Eco Low-CPU Overview & Charts): In Eco Smart-Throttled mode (default ON), Overview and Live Charts now skip heavy progress-bar animations and chart polygon fills — cutting Overview CPU ~4× (from ~20% to ~3.7–5.2%) and RAM by ~129 MB (from ~234 MB to ~107 MB) out of the box.",
+        "Replaced Overview's 4-card LazyVGrid with a lighter 2-row HStack/VStack layout and tuned AppIconThumbnail interpolation to medium for crisp yet cheaper small icons.",
+        "Classic Direct Polling mode preserves smooth progress-bar animations and filled chart polygons; Low-Power Mode remains available independently for Classic users.",
         "Preserves all 110 regression tests, 10 themes + full Custom Palette, App Menu bar (Settings… / Help), and version-matched End-User Guide."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
         ChangelogRelease(
+            version: "2.5.2",
+            build: 14,
+            date: "2026-12-27",
+            headline: "Low-CPU & Lower-RAM Overview & Charts in Default Eco Mode",
+            changes: recentChanges
+        ),
+        ChangelogRelease(
             version: "2.5.1",
             build: 13,
             date: "2026-12-27",
             headline: "Event-Driven Running-Apps Cache (Major Main-Thread CPU Drop)",
-            changes: recentChanges
+            changes: [
+                "Replaced per-tick NSWorkspace.shared.runningApplications IPC polling with launch/terminate notification caching in Eco mode (~4× CPU drop on About tab, 110/110 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.5.0",

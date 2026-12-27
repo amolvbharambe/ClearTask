@@ -186,10 +186,20 @@ struct OverviewView: View {
                     }
                 }
 
-                // Customizable Metric Cards Grid
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                    ForEach(settings.dashboardLayout.visibleCardsInOrder) { cardID in
-                        dashboardMetricCard(cardID)
+                // Customizable Metric Cards Grid (lightweight 2-column VStack/HStack instead of LazyVGrid)
+                let visibleCards = settings.dashboardLayout.visibleCardsInOrder
+                VStack(spacing: 14) {
+                    ForEach(Array(stride(from: 0, to: visibleCards.count, by: 2)), id: \.self) { rowStart in
+                        HStack(spacing: 14) {
+                            dashboardMetricCard(visibleCards[rowStart])
+                                .frame(maxWidth: .infinity)
+                            if rowStart + 1 < visibleCards.count {
+                                dashboardMetricCard(visibleCards[rowStart + 1])
+                                    .frame(maxWidth: .infinity)
+                            } else if visibleCards.count > 1 {
+                                Color.clear.frame(maxWidth: .infinity)
+                            }
+                        }
                     }
                 }
 
@@ -255,7 +265,7 @@ struct OverviewView: View {
                             ],
                             maxValue: 100,
                             unitSuffix: "%",
-                            lowPower: settings.lowPowerMode,
+                            lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
                             height: 110
                         )
@@ -378,7 +388,7 @@ struct OverviewView: View {
                 icon: "cpu.fill",
                 helpKey: "metric.cpu",
                 showTechnical: settings.showTechnicalLabels,
-                lowPower: settings.lowPowerMode,
+                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
             )
         case .memory:
@@ -392,7 +402,7 @@ struct OverviewView: View {
                 icon: "memorychip.fill",
                 helpKey: "metric.memory",
                 showTechnical: settings.showTechnicalLabels,
-                lowPower: settings.lowPowerMode,
+                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
             )
         case .energy:
@@ -408,7 +418,7 @@ struct OverviewView: View {
                 icon: "bolt.heart.fill",
                 helpKey: "metric.energy",
                 showTechnical: settings.showTechnicalLabels,
-                lowPower: settings.lowPowerMode,
+                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
             )
         case .diskNet:
@@ -424,7 +434,7 @@ struct OverviewView: View {
                 icon: "network",
                 helpKey: "metric.disk_net",
                 showTechnical: settings.showTechnicalLabels,
-                lowPower: settings.lowPowerMode,
+                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
             )
         }

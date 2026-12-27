@@ -101,7 +101,7 @@ struct ChartsView: View {
                             ],
                             maxValue: 100,
                             unitSuffix: "%",
-                            lowPower: settings.lowPowerMode,
+                            lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
                             height: 165
                         )
@@ -136,7 +136,7 @@ struct ChartsView: View {
                             ],
                             maxValue: 100,
                             unitSuffix: "%",
-                            lowPower: settings.lowPowerMode,
+                            lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
                             height: 125
                         )
@@ -158,7 +158,7 @@ struct ChartsView: View {
                             ],
                             maxValue: nil,
                             unitSuffix: " KB/s",
-                            lowPower: settings.lowPowerMode,
+                            lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
                             height: 135
                         )
@@ -180,7 +180,7 @@ struct ChartsView: View {
                             ],
                             maxValue: nil,
                             unitSuffix: " KB/s",
-                            lowPower: settings.lowPowerMode,
+                            lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
                             height: 135
                         )

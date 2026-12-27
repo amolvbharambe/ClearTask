@@ -1,5 +1,13 @@
 # Changelog
 
+## `v2.5.2 (Build 14)` — 2026-12-27
+- **Default Eco Low-CPU Overview & Charts (`MainViews.swift`, `SecondaryViews.swift`, `ThemeAndComponents.swift`):**
+  - Default **Eco Smart-Throttled** mode now disables `MetricCard` progress-bar `.animation` and `LiveLineChart` filled polygons across both **Overview** and **Live Charts** (proven ~`4.5×` CPU drop `21.4% → 3.7–5.2%` and `-129 MB` RAM `236M → 107M` during live `top` testing).
+  - Replaced Overview's 4-card `LazyVGrid` with a lightweight 2-row `HStack`/`VStack` grid.
+  - Tuned `AppIconThumbnail` interpolation from `.high` to `.medium` for cheaper small-icon draws.
+  - **Classic Direct Polling** mode keeps full smooth animations and filled chart polygons.
+- Preserves all **110** regression tests and every `v2.5.1` feature.
+
 ## `v2.5.1 (Build 13)` — 2026-12-27
 - **Main-Thread LaunchServices CPU Fix (`SystemMonitor.swift`):** Replaced per-tick `NSWorkspace.shared.runningApplications` IPC queries (found at ~`162 ms / 3s` in `sample` profiling) with an event-driven `runningAppCache` updated via `didLaunchApplicationNotification` / `didTerminateApplicationNotification` in **Eco** mode.
 - **Classic Direct Polling** preserves every-tick scanning, and manual **Refresh (`Cmd + R`)** always rebuilds the cache immediately.

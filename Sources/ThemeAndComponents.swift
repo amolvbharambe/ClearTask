@@ -595,7 +595,7 @@ struct AppIconThumbnail: View {
     var body: some View {
         Image(nsImage: AppIconCache.shared.icon(for: bundleURL, category: category))
             .resizable()
-            .interpolation(.high)
+            .interpolation(.medium)
             .frame(width: size, height: size)
             .cornerRadius(6)
     }
