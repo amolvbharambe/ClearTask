@@ -212,6 +212,7 @@ build_arch() {
         -framework Combine \
         -framework IOKit \
         -framework Network \
+        -framework ServiceManagement \
         -framework UserNotifications \
         -o "$macos_dir/$APP_NAME" \
         "${SWIFT_FILES[@]}"

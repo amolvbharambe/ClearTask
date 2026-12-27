@@ -387,6 +387,19 @@ final class AppSettings: ObservableObject {
     @Published var ecoModeEnabled: Bool {
         didSet { defaults.set(ecoModeEnabled, forKey: Keys.ecoModeEnabled) }
     }
+    @Published var autoSlowWhenHiddenOrLowBattery: Bool {
+        didSet { defaults.set(autoSlowWhenHiddenOrLowBattery, forKey: Keys.autoSlowWhenHiddenOrLowBattery) }
+    }
+    @Published var startMenuBarOnly: Bool {
+        didSet { defaults.set(startMenuBarOnly, forKey: Keys.startMenuBarOnly) }
+    }
+    @Published var savedPalettes: [SavedPalettePreset] {
+        didSet {
+            if let data = ThemeMath.encodePresets(savedPalettes) {
+                defaults.set(data, forKey: Keys.savedPalettes)
+            }
+        }
+    }
     @Published var showMenuBarMonitor: Bool {
         didSet { defaults.set(showMenuBarMonitor, forKey: Keys.showMenuBarMonitor) }
     }
@@ -463,6 +476,9 @@ final class AppSettings: ObservableObject {
         static let useCustomPalette = "ct.useCustomPalette"
         static let customPalette = "ct.customPalette"
         static let ecoModeEnabled = "ct.ecoModeEnabled"
+        static let autoSlowWhenHiddenOrLowBattery = "ct.autoSlowWhenHiddenOrLowBattery"
+        static let startMenuBarOnly = "ct.startMenuBarOnly"
+        static let savedPalettes = "ct.savedPalettes"
         static let showMenuBarMonitor = "ct.showMenuBarMonitor"
         static let hideSystemByDefault = "ct.hideSystemByDefault"
         static let groupAppsByDefault = "ct.groupAppsByDefault"
@@ -496,6 +512,9 @@ final class AppSettings: ObservableObject {
         self.useCustomPalette = defaults.object(forKey: Keys.useCustomPalette) as? Bool ?? false
         self.customPalette = CustomPaletteConfig.decode(from: defaults.data(forKey: Keys.customPalette))
         self.ecoModeEnabled = defaults.object(forKey: Keys.ecoModeEnabled) as? Bool ?? true
+        self.autoSlowWhenHiddenOrLowBattery = defaults.object(forKey: Keys.autoSlowWhenHiddenOrLowBattery) as? Bool ?? true
+        self.startMenuBarOnly = defaults.object(forKey: Keys.startMenuBarOnly) as? Bool ?? false
+        self.savedPalettes = ThemeMath.decodePresets(from: defaults.data(forKey: Keys.savedPalettes))
         self.showMenuBarMonitor = defaults.object(forKey: Keys.showMenuBarMonitor) as? Bool ?? true
         self.hideSystemByDefault = defaults.object(forKey: Keys.hideSystemByDefault) as? Bool ?? true
         self.groupAppsByDefault = defaults.object(forKey: Keys.groupAppsByDefault) as? Bool ?? true
@@ -541,6 +560,8 @@ final class AppSettings: ObservableObject {
         useCustomPalette = false
         customPalette = .empty
         ecoModeEnabled = true
+        autoSlowWhenHiddenOrLowBattery = true
+        startMenuBarOnly = false
         showMenuBarMonitor = true
         hideSystemByDefault = true
         groupAppsByDefault = true

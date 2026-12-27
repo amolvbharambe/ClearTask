@@ -211,4 +211,21 @@ enum TelemetryMath {
             return nowMinutes >= startMinutes || nowMinutes < endMinutes
         }
     }
+
+    /// Computes effective monitoring interval when Auto-Slow is enabled.
+    /// Keeps base speed whenever High-Usage Alerts are ON so alerts stay responsive.
+    static func effectiveRefreshInterval(
+        baseInterval: TimeInterval,
+        autoSlowEnabled: Bool,
+        alertsEnabled: Bool,
+        windowVisible: Bool,
+        lowBattery: Bool
+    ) -> TimeInterval {
+        let base = max(1.0, baseInterval)
+        guard autoSlowEnabled, !alertsEnabled else { return base }
+        if !windowVisible || lowBattery {
+            return max(5.0, base)
+        }
+        return base
+    }
 }

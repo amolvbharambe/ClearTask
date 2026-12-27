@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.5.2 (Build 14) Full Regression Tests...")
+        print("Running ClearTask v2.6.0 (Build 15) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -706,6 +706,24 @@ do {
     let cfg = CustomPaletteConfig(backgroundHex: "#000000", primaryTextHex: "#FFFFFF", accentHex: "#0D9488")
     let roundtrip = CustomPaletteConfig.decode(from: cfg.encode())
     expectEqual("CustomPaletteConfig encodes/decodes cleanly", roundtrip == cfg, true)
+}
+
+// 23. Release 2.6.0: Auto-Slow refresh interval & SavedPalettePreset helpers
+do {
+    expectApprox("Auto-Slow slows hidden window to 5s (alerts OFF)", TelemetryMath.effectiveRefreshInterval(baseInterval: 2.0, autoSlowEnabled: true, alertsEnabled: false, windowVisible: false, lowBattery: false), 5.0)
+    expectApprox("Auto-Slow slows low battery to 5s (alerts OFF)", TelemetryMath.effectiveRefreshInterval(baseInterval: 2.0, autoSlowEnabled: true, alertsEnabled: false, windowVisible: true, lowBattery: true), 5.0)
+    expectApprox("High-Usage Alerts override Auto-Slow", TelemetryMath.effectiveRefreshInterval(baseInterval: 2.0, autoSlowEnabled: true, alertsEnabled: true, windowVisible: false, lowBattery: true), 2.0)
+    expectApprox("Disabled Auto-Slow keeps base interval", TelemetryMath.effectiveRefreshInterval(baseInterval: 2.0, autoSlowEnabled: false, alertsEnabled: false, windowVisible: false, lowBattery: true), 2.0)
+
+    let p1 = SavedPalettePreset(name: "Night Study", config: CustomPaletteConfig(backgroundHex: "#000000", accentHex: "#0D9488"))
+    let p1Updated = SavedPalettePreset(name: "night study", config: CustomPaletteConfig(backgroundHex: "#010101", accentHex: "#7C3AED"))
+    var list = ThemeMath.upsertPreset(p1, into: [])
+    list = ThemeMath.upsertPreset(p1Updated, into: list)
+    expectEqual("Upsert replaces preset case-insensitively", list.count == 1 && list.first?.config.accentHex == "#7C3AED", true)
+
+    let exported = ThemeMath.encodeSinglePreset(p1Updated)
+    let imported = ThemeMath.decodeSinglePreset(from: exported)
+    expectEqual("Single preset JSON roundtrips cleanly & rejects bad JSON", imported == p1Updated && ThemeMath.decodeSinglePreset(from: Data("bad".utf8)) == nil, true)
 }
 
         print("")

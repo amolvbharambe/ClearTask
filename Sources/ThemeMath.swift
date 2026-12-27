@@ -80,4 +80,57 @@ enum ThemeMath {
     static func isDarkColor(_ color: RGBColor) -> Bool {
         relativeLuminance(color) < 0.35
     }
+
+    static func upsertPreset(
+        _ preset: SavedPalettePreset,
+        into list: [SavedPalettePreset],
+        maxCount: Int = 10
+    ) -> [SavedPalettePreset] {
+        let trimmed = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return list }
+        let normalized = SavedPalettePreset(name: trimmed, config: preset.config)
+        var updated = list.filter { $0.name.lowercased() != trimmed.lowercased() }
+        updated.insert(normalized, at: 0)
+        if updated.count > maxCount {
+            updated.removeLast(updated.count - maxCount)
+        }
+        return updated
+    }
+
+    static func removePreset(named name: String, from list: [SavedPalettePreset]) -> [SavedPalettePreset] {
+        list.filter { $0.name.lowercased() != name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    }
+
+    static func encodePresets(_ list: [SavedPalettePreset]) -> Data? {
+        try? JSONEncoder().encode(list)
+    }
+
+    static func decodePresets(from data: Data?) -> [SavedPalettePreset] {
+        guard let data = data,
+              let decoded = try? JSONDecoder().decode([SavedPalettePreset].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    static func encodeSinglePreset(_ preset: SavedPalettePreset) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(preset)
+    }
+
+    static func decodeSinglePreset(from data: Data?) -> SavedPalettePreset? {
+        guard let data = data,
+              let decoded = try? JSONDecoder().decode(SavedPalettePreset.self, from: data),
+              !decoded.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return decoded
+    }
+}
+
+struct SavedPalettePreset: Codable, Equatable, Identifiable {
+    var id: String { name.lowercased() }
+    let name: String
+    let config: CustomPaletteConfig
 }

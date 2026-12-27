@@ -3,6 +3,7 @@ import SwiftUI
 
 final class ClearTaskAppDelegate: NSObject, NSApplicationDelegate {
     var shouldKeepAliveOnWindowClose: () -> Bool = { true }
+    var onReopen: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -10,6 +11,13 @@ final class ClearTaskAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return !shouldKeepAliveOnWindowClose()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            onReopen?()
+        }
+        return true
     }
 }
 
@@ -73,9 +81,20 @@ struct ClearTaskApp: App {
                 appDelegate.shouldKeepAliveOnWindowClose = { [weak capturedSettings] in
                     capturedSettings?.showMenuBarMonitor ?? false
                 }
+                appDelegate.onReopen = {
+                    bringMainWindowToFront()
+                }
                 runtime.monitor.attach(settings: settings, alertManager: runtime.alertManager)
                 runtime.menuBarController.configure(monitor: runtime.monitor, settings: settings) {
                     bringMainWindowToFront()
+                }
+                if settings.startMenuBarOnly && settings.showMenuBarMonitor {
+                    DispatchQueue.main.async {
+                        NSApp.setActivationPolicy(.accessory)
+                        for win in NSApp.windows where win.canBecomeMain {
+                            win.orderOut(nil)
+                        }
+                    }
                 }
             }
         }
@@ -246,11 +265,12 @@ private struct DataQualityPillLeafView: View {
             .cornerRadius(999)
             .accessibilityLabel("Data quality Paused")
         } else {
-            let interval = settings.ecoModeEnabled ? max(2.0, settings.refreshInterval) : 1.0
+            let effective = status.isAutoSlowed ? max(5.0, settings.refreshInterval) : settings.refreshInterval
+            let interval = settings.ecoModeEnabled ? max(2.0, effective) : 1.0
             TimelineView(.periodic(from: .now, by: interval)) { context in
                 let freshness = TelemetryMath.evaluateFreshness(
                     lastSampleDate: status.lastSampleDate,
-                    refreshInterval: settings.refreshInterval,
+                    refreshInterval: effective,
                     isPaused: settings.isPaused,
                     isCalibrating: status.isCalibrating,
                     now: context.date
@@ -270,7 +290,9 @@ private struct DataQualityPillLeafView: View {
                         .frame(width: 7, height: 7)
                     Text(freshness == .calibrating
                          ? "Calibrating..."
-                         : "\(freshness.rawValue) • \(ageSec)s ago")
+                         : (status.isAutoSlowed
+                            ? "\(freshness.rawValue) (5s) • \(ageSec)s"
+                            : "\(freshness.rawValue) • \(ageSec)s ago"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(color)
                 }
@@ -280,7 +302,7 @@ private struct DataQualityPillLeafView: View {
                 .cornerRadius(999)
                 .accessibilityLabel("Data quality \(freshness.rawValue), last updated \(ageSec) seconds ago")
             }
-            .id("\(settings.ecoModeEnabled)-\(settings.refreshInterval)")
+            .id("\(settings.ecoModeEnabled)-\(effective)")
         }
     }
 }

@@ -829,6 +829,38 @@ enum HelpCatalog {
                 why: "Tailors contrast, warmth, and night readability to your eyes and display.",
                 how: "Click any preset or accent swatch, or expand Customize Full Color Palette to tweak Window, Sidebar, Card, Border, Primary Text, Secondary Text, and Accent using macOS color pickers.",
                 extra: "Saved privately on this Mac via UserDefaults. A live readability warning alerts you if text-vs-card contrast drops below 4.5:1. Undo anytime with Reset Custom Colors."
+            ),
+            HelpTopic(
+                "setting.auto_slow",
+                title: "Auto-Slow When Hidden or Low Battery",
+                what: "Automatically slows refresh polling to every 5 seconds when ClearTask's window is minimized, hidden, closed to the Menu Bar, or battery drops below 20%.",
+                why: "Saves MacBook battery whenever you are not actively watching live graphs.",
+                how: "Leave ON (recommended). If High-Usage Alerts are enabled, ClearTask keeps your chosen faster speed so alerts stay responsive.",
+                extra: "Switches back to your normal speed automatically the moment you reopen ClearTask or plug in."
+            ),
+            HelpTopic(
+                "setting.menubar_only",
+                title: "Start in Menu Bar Only",
+                what: "Launches ClearTask quietly into the top menu bar icon without popping open the main window on startup.",
+                why: "Great if you want overnight sleep drain tracking or quick CPU/RAM peeking without cluttering your Dock.",
+                how: "Requires Menu Bar Mini-Monitor ON. Click the menu bar readout → Open (or reopen ClearTask) to show the main window anytime.",
+                extra: "Strictly OFF by default so first-time users always see the dashboard."
+            ),
+            HelpTopic(
+                "setting.start_at_login",
+                title: "Start ClearTask at Login (macOS SMAppService)",
+                what: "Opt-in toggle registering ClearTask with Apple's official Login Items service so it opens automatically when you sign in.",
+                why: "Useful for continuous Sleep Drain tracking without launching manually after every reboot.",
+                how: "Toggle ON only if desired; macOS may ask you to approve inside System Settings → General → Login Items.",
+                extra: "Zero admin password, zero LaunchAgent plist files. Because versioned .app filenames change path on upgrades, re-enable once after installing a newer build."
+            ),
+            HelpTopic(
+                "setting.saved_palettes",
+                title: "Saved Custom Color Presets (.json)",
+                what: "Lets you name and save up to 10 custom color themes locally, switch between them in one click, or export/import a tiny hex .json file.",
+                why: "Keep separate day, night, and presentation palettes without losing tweaks.",
+                how: "Customize colors above, type a name, and click Save Current Palette. Export .json saves locally; Import Palette (.json) loads a saved file.",
+                extra: "Stored only on your Mac via UserDefaults. Reset to Defaults leaves your saved presets intact."
             )
         ]
 

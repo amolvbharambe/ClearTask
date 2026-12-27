@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.5.2"
-    static let buildNumber = 14
+    static let version = "2.6.0"
+    static let buildNumber = 15
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,19 +62,28 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.5.2 (Default Eco Low-CPU Overview & Charts): In Eco Smart-Throttled mode (default ON), Overview and Live Charts now skip heavy progress-bar animations and chart polygon fills — cutting Overview CPU ~4× (from ~20% to ~3.7–5.2%) and RAM by ~129 MB (from ~234 MB to ~107 MB) out of the box.",
-        "Replaced Overview's 4-card LazyVGrid with a lighter 2-row HStack/VStack layout and tuned AppIconThumbnail interpolation to medium for crisp yet cheaper small icons.",
-        "Classic Direct Polling mode preserves smooth progress-bar animations and filled chart polygons; Low-Power Mode remains available independently for Classic users.",
-        "Preserves all 110 regression tests, 10 themes + full Custom Palette, App Menu bar (Settings… / Help), and version-matched End-User Guide."
+        "Release 2.6.0 (Battery Smarts, Login Item & Saved Palette Presets): Added Auto-Slow toggle in Settings (slows to 5s when window hidden/minimized or battery < 20%, unless High-Usage Alerts are ON).",
+        "Added Menu Bar Only launch mode (guarded so the menu bar icon stays enabled) and opt-in Start at Login via Apple's macOS 13+ SMAppService (strictly OFF by default, zero admin rights).",
+        "Added Saved Custom Color Presets inside Settings: name/save up to 10 palettes, Apply/Delete, and Export/Import .json palette files (preserved across Reset to Defaults).",
+        "Expanded zero-dependency regression tests from 110 to 116 assertions (Auto-Slow logic + preset upsert/export/import)."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.6.0",
+            build: 15,
+            date: "2026-12-27",
+            headline: "Auto-Slow Battery Saver, Menu Bar Only / Login Item & Saved Palette Presets",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.5.2",
             build: 14,
             date: "2026-12-27",
             headline: "Low-CPU & Lower-RAM Overview & Charts in Default Eco Mode",
-            changes: recentChanges
+            changes: [
+                "Default Eco mode skipped heavy progress-bar animations and chart polygon fills + lighter 2-row card grid, cutting Overview CPU to ~3.7–6.0% out of the box (110/110 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.5.1",

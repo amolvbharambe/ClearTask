@@ -62,7 +62,7 @@ enum UserGuideBuilder {
         - **Settings (`Cmd + ,`):**
           - **10 Quick-Select Themes** (including **AMOLED True Black `#000000`**), **8 Quick-Select Accent Swatches**, and a collapsible **Customize Full Color Palette** editor with contrast check & Reset Colors.
           - **Larger Text Mode** and **Customizable Overview Dashboard**.
-          - **Performance Controls:** Refresh Speed (`Slow 5s / Normal 2s / Fast 1s`), Pause, Low-Power/Reduced-Motion, **Monitoring Mode** (`Eco Smart-Throttled` vs. `Classic Direct Polling`), and optional **7-Day Local Trend Storage**.
+          - **Performance Controls:** Refresh Speed (`Slow 5s / Normal 2s / Fast 1s`), Pause, Low-Power/Reduced-Motion, **Monitoring Mode** (`Eco Smart-Throttled` vs. `Classic Direct Polling`), **Auto-Slow When Hidden / Battery < 20%**, **Menu Bar Only** launch, opt-in **Start at Login** (`SMAppService`), and optional **7-Day Local Trend Storage**.
         - **Menu Bar Mini-Monitor:** Live `CPU% • RAM%` readout with health dot and quick-verdict popover (lazily mounted in Eco mode).
 
         ---
@@ -172,7 +172,7 @@ struct UserGuideView: View {
                     guideRow("Alerts & Reminders", "High-Usage Alerts with thresholds/cooldown, Quiet Hours picker, Daily Check-In local notification picker, and test notification button.", tab: .alerts)
                     guideRow("Privacy & Trust", "Offline promise, what is read / never read, Action Safety Log, and copyable lsof command proving zero network sockets.", tab: .privacy)
                     guideRow("Tips & Tricks", "Plain-English Mac myth-busters plus offline \"What Is This Process?\" lookup dictionary.", tab: .tips)
-                    guideRow("Settings (Cmd + ,)", "10 quick-select themes (incl. AMOLED #000000), 8 accent swatches, full Custom Palette editor, Eco vs. Classic Monitoring Mode, Refresh Speed, and Dashboard layout.", tab: .settings)
+                    guideRow("Settings (Cmd + ,)", "10 themes (incl. AMOLED #000000), 8 accents, Custom Palette + Saved .json presets, Eco/Classic Mode, Auto-Slow, Menu Bar Only, opt-in Start at Login, and Dashboard layout.", tab: .settings)
                     guideRow("About", "Live Version + Build, track attribution, architecture, macOS version, self-overhead readout, and Copy System Info.", tab: .about)
                 }
 

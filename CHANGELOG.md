@@ -1,5 +1,11 @@
 # Changelog
 
+## `v2.6.0 (Build 15)` — 2026-12-27
+- **Auto-Slow Battery Saver (`TelemetryMath.swift`, `SystemMonitor.swift`):** Slows refresh automatically to `5s` when the main window is hidden/minimized/closed or battery `< 20%`, unless High-Usage Alerts are enabled; toggleable in **Settings → Performance Controls** with a live `Active (5s)` badge.
+- **Menu Bar Only Launch & Opt-In `"Start at Login"` (`LoginItemHelper.swift`):** Adds guarded **Start in Menu Bar Only** launch mode (dock reopen restores the window) and opt-in macOS 13+ **`SMAppService.mainApp`** toggle (strictly OFF by default, shows honest `Requires Approval` link).
+- **Saved Custom Color Presets (`.json`) (`ThemeMath.swift`, `InfoAndSettingsViews.swift`):** Save/apply/delete up to 10 named local palettes plus **Export `.json`** / **Import Palette (`.json`)** (preserved across Reset to Defaults).
+- Regression tests expanded to **116 tests** (all 110 existing tests preserved).
+
 ## `v2.5.2 (Build 14)` — 2026-12-27
 - **Default Eco Low-CPU Overview & Charts (`MainViews.swift`, `SecondaryViews.swift`, `ThemeAndComponents.swift`):**
   - Default **Eco Smart-Throttled** mode now disables `MetricCard` progress-bar `.animation` and `LiveLineChart` filled polygons across both **Overview** and **Live Charts** (proven ~`4.5×` CPU drop `21.4% → 3.7–5.2%` and `-129 MB` RAM `236M → 107M` during live `top` testing).

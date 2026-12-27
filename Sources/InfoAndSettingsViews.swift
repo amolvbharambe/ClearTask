@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     let monitor: SystemMonitor
@@ -11,6 +12,10 @@ struct SettingsView: View {
 
     @State private var showResetConfirm = false
     @State private var showCustomPaletteEditor = false
+    @State private var newPresetName = ""
+    @State private var paletteMessage = ""
+    @State private var loginStatus = LoginItemHelper.currentStatus()
+    @State private var loginMessage = ""
 
     var body: some View {
         ScrollView {
@@ -179,10 +184,105 @@ struct SettingsView: View {
                                         settings.useCustomPalette = false
                                         settings.customPalette = .empty
                                         settings.accentPreset = .blue
+                                        paletteMessage = "Reset active custom colors (saved presets kept below)."
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+
+                                    Button("Import Palette (.json)...") {
+                                        importPalettePreset()
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
                                     Spacer()
+                                }
+
+                                Divider().opacity(0.45)
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 6) {
+                                        Text("Saved Custom Color Presets")
+                                            .font(.caption)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(palette.primaryText)
+                                        HelpButton(topicID: "setting.saved_palettes", size: 12)
+                                        Spacer()
+                                    }
+
+                                    HStack(spacing: 8) {
+                                        TextField("Name (e.g., Night Study)", text: $newPresetName)
+                                            .textFieldStyle(.roundedBorder)
+                                            .frame(maxWidth: 220)
+                                        Button("Save Current Palette") {
+                                            let trimmed = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            guard !trimmed.isEmpty else {
+                                                paletteMessage = "Enter a preset name first."
+                                                return
+                                            }
+                                            let cfg = currentPaletteAsConfig()
+                                            let preset = SavedPalettePreset(name: trimmed, config: cfg)
+                                            settings.savedPalettes = ThemeMath.upsertPreset(preset, into: settings.savedPalettes)
+                                            settings.customPalette = cfg
+                                            settings.useCustomPalette = true
+                                            newPresetName = ""
+                                            paletteMessage = "Saved preset \"\(trimmed)\"."
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                    }
+
+                                    if !paletteMessage.isEmpty {
+                                        Text(paletteMessage)
+                                            .font(.caption2)
+                                            .foregroundColor(.green)
+                                    }
+
+                                    if settings.savedPalettes.isEmpty {
+                                        Text("No saved presets yet — pick colors above and name one to reuse or export as .json.")
+                                            .font(.caption2)
+                                            .foregroundColor(palette.secondaryText)
+                                    } else {
+                                        ForEach(settings.savedPalettes) { preset in
+                                            HStack(spacing: 8) {
+                                                let swatch = preset.config.accentHex.flatMap(ThemeMath.parseHex) ?? palette.rawAccent
+                                                Circle()
+                                                    .fill(ThemePalette.color(from: swatch))
+                                                    .frame(width: 10, height: 10)
+                                                Text(preset.name)
+                                                    .font(.caption)
+                                                    .foregroundColor(palette.primaryText)
+                                                Spacer()
+                                                Button("Apply") {
+                                                    settings.customPalette = preset.config
+                                                    settings.useCustomPalette = true
+                                                    if preset.config.accentHex != nil {
+                                                        settings.accentPreset = .custom
+                                                    }
+                                                    paletteMessage = "Applied \"\(preset.name)\"."
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .controlSize(.mini)
+
+                                                Button("Export .json") {
+                                                    exportPalettePreset(preset)
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .controlSize(.mini)
+
+                                                Button("Delete") {
+                                                    settings.savedPalettes = ThemeMath.removePreset(named: preset.name, from: settings.savedPalettes)
+                                                    paletteMessage = "Deleted \"\(preset.name)\"."
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .tint(.red)
+                                                .controlSize(.mini)
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(palette.cardSubtle)
+                                            .cornerRadius(6)
+                                        }
+                                    }
                                 }
                             }
                             .padding(.top, 8)
@@ -315,6 +415,25 @@ struct SettingsView: View {
                         }
 
                         HStack {
+                            Toggle("Auto-Slow to 5s when window hidden or battery < 20% (unless Alerts ON)", isOn: $settings.autoSlowWhenHiddenOrLowBattery)
+                                .onChange(of: settings.autoSlowWhenHiddenOrLowBattery) { _ in
+                                    monitor.restartTimer()
+                                }
+                            HelpButton(topicID: "setting.auto_slow", size: 13)
+                            if status.isAutoSlowed {
+                                Text("Active (5s)")
+                                    .font(.caption2)
+                                    .fontWeight(.semibold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.14))
+                                    .foregroundColor(.green)
+                                    .cornerRadius(5)
+                            }
+                            Spacer()
+                        }
+
+                        HStack {
                             Toggle("Pause Live Updates right now", isOn: $settings.isPaused)
                                 .onChange(of: settings.isPaused) { _ in
                                     monitor.restartTimer()
@@ -391,9 +510,50 @@ struct SettingsView: View {
                             Toggle("Show Live Menu Bar Mini-Monitor", isOn: $settings.showMenuBarMonitor)
                                 .onChange(of: settings.showMenuBarMonitor) { enabled in
                                     onMenuBarToggle(enabled)
+                                    if !enabled && settings.startMenuBarOnly {
+                                        settings.startMenuBarOnly = false
+                                    }
                                 }
                             HelpButton(topicID: "setting.menubar", size: 13)
                             Spacer()
+                        }
+
+                        HStack {
+                            Toggle("Start in Menu Bar Only (hide main window on launch)", isOn: $settings.startMenuBarOnly)
+                                .disabled(!settings.showMenuBarMonitor)
+                            HelpButton(topicID: "setting.menubar_only", size: 13)
+                            Spacer()
+                        }
+
+                        HStack(spacing: 10) {
+                            Toggle(
+                                "Start ClearTask at Login (opt-in, macOS SMAppService)",
+                                isOn: Binding(
+                                    get: { loginStatus.isRegistered },
+                                    set: { enable in
+                                        let result = LoginItemHelper.setEnabled(enable)
+                                        loginStatus = result.status
+                                        loginMessage = result.message
+                                    }
+                                )
+                            )
+                            HelpButton(topicID: "setting.start_at_login", size: 13)
+                            Text("Status: \(loginStatus.label)")
+                                .font(.caption2)
+                                .foregroundColor(loginStatus.needsApproval ? .orange : palette.secondaryText)
+                            Spacer()
+                            if loginStatus.needsApproval {
+                                Button("Open Login Items") {
+                                    monitor.openLoginItemsSettings()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+                        if !loginMessage.isEmpty {
+                            Text(loginMessage)
+                                .font(.caption2)
+                                .foregroundColor(palette.secondaryText)
                         }
 
                         HStack {
@@ -473,7 +633,63 @@ struct SettingsView: View {
                 monitor.restartTimer()
             }
         } message: {
-            Text("This only resets ClearTask's own preferences back to default. None of your Mac settings, apps, or files are touched.")
+            Text("This only resets ClearTask's own preferences back to default (saved custom palette presets are preserved). None of your Mac settings, apps, or files are touched.")
+        }
+        .onAppear {
+            loginStatus = LoginItemHelper.currentStatus()
+        }
+    }
+
+    private func currentPaletteAsConfig() -> CustomPaletteConfig {
+        CustomPaletteConfig(
+            backgroundHex: ThemeMath.formatHex(palette.rawBackground),
+            sidebarBackgroundHex: ThemeMath.formatHex(palette.rawSidebarBackground),
+            cardBackgroundHex: ThemeMath.formatHex(palette.rawCardBackground),
+            cardSubtleHex: ThemeMath.formatHex(palette.rawCardSubtle),
+            borderHex: ThemeMath.formatHex(palette.rawBorder),
+            primaryTextHex: ThemeMath.formatHex(palette.rawPrimaryText),
+            secondaryTextHex: ThemeMath.formatHex(palette.rawSecondaryText),
+            accentHex: ThemeMath.formatHex(palette.rawAccent)
+        )
+    }
+
+    private func exportPalettePreset(_ preset: SavedPalettePreset) {
+        guard let data = ThemeMath.encodeSinglePreset(preset) else {
+            paletteMessage = "Could not encode preset."
+            return
+        }
+        let panel = NSSavePanel()
+        let safeName = preset.name.replacingOccurrences(of: " ", with: "_")
+        panel.nameFieldStringValue = "ClearTask_Palette_\(safeName).json"
+        panel.allowedContentTypes = [.json]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try data.write(to: url, options: .atomic)
+                paletteMessage = "Exported \(url.lastPathComponent)."
+            } catch {
+                paletteMessage = "Could not save palette: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func importPalettePreset() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            guard let data = try? Data(contentsOf: url),
+                  let preset = ThemeMath.decodeSinglePreset(from: data) else {
+                paletteMessage = "Could not read \(url.lastPathComponent) — pick a valid ClearTask palette JSON."
+                return
+            }
+            settings.savedPalettes = ThemeMath.upsertPreset(preset, into: settings.savedPalettes)
+            settings.customPalette = preset.config
+            settings.useCustomPalette = true
+            if preset.config.accentHex != nil {
+                settings.accentPreset = .custom
+            }
+            paletteMessage = "Imported and applied \"\(preset.name)\"."
         }
     }
 

@@ -37,6 +37,7 @@ final class MonitorStatusState: ObservableObject {
     @Published var lastActionBanner: (message: String, isWarning: Bool)? = nil
     @Published var selfOverheadText: String = "Calibrating..."
     @Published var hardwareModel: String = "Mac"
+    @Published var isAutoSlowed: Bool = false
 }
 
 final class SystemMonitor: ObservableObject {
@@ -92,6 +93,8 @@ final class SystemMonitor: ObservableObject {
     private var sleepStartState: (date: Date, batteryPercent: Int, wasOnAC: Bool)?
     private var lastTrendSaveDate: Date = .distantPast
     private var lastOverheadUpdateDate: Date = .distantPast
+    private var activeTimerInterval: TimeInterval = 0
+    private var lastLowBatteryFlag: Bool = false
 
     // Previous counters & intelligence rolling state accessed only on sampleQueue
     private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
@@ -272,14 +275,43 @@ final class SystemMonitor: ObservableObject {
         savedTrendBytes = 0
     }
 
+    private static func isAnyMainWindowVisible() -> Bool {
+        if NSApp.isHidden { return false }
+        return NSApp.windows.contains { $0.canBecomeMain && $0.isVisible && !$0.isMiniaturized }
+    }
+
+    private func desiredTimerInterval(for settings: AppSettings) -> (interval: TimeInterval, autoSlowed: Bool) {
+        let base = max(1.0, settings.refreshInterval)
+        let effective = TelemetryMath.effectiveRefreshInterval(
+            baseInterval: base,
+            autoSlowEnabled: settings.autoSlowWhenHiddenOrLowBattery,
+            alertsEnabled: settings.alertsEnabled,
+            windowVisible: Self.isAnyMainWindowVisible(),
+            lowBattery: lastLowBatteryFlag
+        )
+        return (effective, effective > base)
+    }
+
     func restartTimer() {
         timer?.invalidate()
         timer = nil
+        activeTimerInterval = 0
         guard let settings = settings else { return }
-        guard !settings.isPaused else { return }
-        let interval = max(1.0, settings.refreshInterval)
-        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        guard !settings.isPaused else {
+            if statusState.isAutoSlowed { statusState.isAutoSlowed = false }
+            return
+        }
+        let target = desiredTimerInterval(for: settings)
+        activeTimerInterval = target.interval
+        if statusState.isAutoSlowed != target.autoSlowed {
+            statusState.isAutoSlowed = target.autoSlowed
+        }
+        let newTimer = Timer(timeInterval: target.interval, repeats: true) { [weak self] _ in
             guard let self = self, let s = self.settings, !s.isPaused else { return }
+            let next = self.desiredTimerInterval(for: s)
+            if next.interval != self.activeTimerInterval {
+                self.restartTimer()
+            }
             self.refreshNow()
         }
         RunLoop.main.add(newTimer, forMode: .common)
@@ -606,6 +638,7 @@ final class SystemMonitor: ObservableObject {
             self.hasCompletedCalibrationTick = true
 
             DispatchQueue.main.async {
+                self.lastLowBatteryFlag = snap.hasBattery && !snap.isOnACPower && snap.batteryPercent < 20
                 self.snapshot = snap
                 self.lastSampleDate = now
                 self.statusState.lastSampleDate = now

@@ -13,7 +13,10 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.5.2 Build 14`)
+## Key Features (`v2.6.0 Build 15`)
+- **Auto-Slow Battery Saver:** Automatically slows polling to `5s` when the main window is hidden/minimized/closed or battery is `< 20%` (unless High-Usage Alerts are enabled), with an on/off toggle in **Settings → Performance Controls**.
+- **Menu Bar Only Launch & Opt-In `"Start at Login"`:** Launches quietly into the top menu bar (guarded so the icon stays enabled) plus opt-in macOS 13+ `SMAppService` Login Item toggle (strictly OFF by default, zero admin rights).
+- **Saved Custom Color Presets (`.json`):** Name and save up to 10 custom palettes locally, Apply/Delete, and Export/Import `.json` palette files (preserved across Reset to Defaults).
 - **Low-CPU Overview & Charts in Default Eco Mode (`v2.5.2`):** Default Eco mode skips heavy progress-bar animations and chart polygon fills (plus a lighter 2-row `HStack`/`VStack` card grid and medium icon interpolation) to cut Overview CPU from ~`20%` down to ~`3.7–5.2%` and RAM by ~`129 MB` (`~234 MB → ~107 MB`), while Classic mode keeps full animations and fills.
 - **Event-Driven Running-Apps Cache (`v2.5.1`):** Replaces per-tick `NSWorkspace.shared.runningApplications` LaunchServices IPC polling in Eco mode with instant `didLaunch`/`didTerminate` notification caching (Classic mode keeps direct polling; manual Refresh rebuilds immediately).
 - **Low-CPU SwiftUI Redraw Isolation & Monitoring Mode Toggle:** Isolates `WindowGroup`, `MainRootView`, `About`, and `Settings` from 2-second monitor updates so static tabs stay calm; lets users toggle between **Eco Smart-Throttled** (default) and **Classic Direct Polling** inside **Settings → Performance Controls**.
@@ -67,7 +70,7 @@ See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-review
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 110 zero-dependency regression tests
+# 1. Run all 116 zero-dependency regression tests
 bash Tests/run_tests.sh
 
 # 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS + release manifest
@@ -75,7 +78,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.5.2_Build14_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.6.0_Build15_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation
