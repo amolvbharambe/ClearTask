@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.5.0"
-    static let buildNumber = 12
+    static let version = "2.5.1"
+    static let buildNumber = 13
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,20 +62,27 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.5.0 (Low-CPU SwiftUI Isolation, Custom Palette, App Menus & End-User Guide): Isolated ClearTaskApp/MainRootView/AboutView/SettingsView from 2-second monitor publishes so static tabs stop re-laying out the whole window on macOS 27.",
-        "Added Monitoring Mode toggle in Settings → Performance Controls: Eco Smart-Throttled (default) vs. Classic Direct Polling.",
-        "Expanded themes from 4 to 10 quick-select presets (keeping System, Light, Dark, AMOLED True Black #000000), added 8 quick-select Accent swatches, plus a collapsible Full Custom Color Palette editor with live WCAG contrast check and Reset Custom Colors.",
-        "Added native macOS App Menu bar items: ClearTask → Settings… (Cmd + ,) and a full Help menu (End-User Guide, Tips & Tricks, Recent Changes, Version History, Privacy & Trust Center, About).",
-        "Added in-app version-matched End-User Guide (install/upgrade/uninstall, every feature, shortcuts, FAQ, Copy/Save Markdown) and expanded regression tests to 110 assertions."
+        "Release 2.5.1 (Main-Thread LaunchServices CPU Fix): Replaced per-tick NSWorkspace.shared.runningApplications IPC polling with an event-driven app metadata cache (NSWorkspace launch/terminate notifications) in Eco mode — eliminates the ~160 ms/3s main-thread CPU hotspot found via macOS sample profiling.",
+        "Classic Direct Polling mode keeps full every-tick NSWorkspace scanning, and manual Refresh (Cmd + R) always rebuilds the cache immediately.",
+        "Preserves all 110 regression tests, 10 themes + full Custom Palette, App Menu bar (Settings… / Help), and version-matched End-User Guide."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.5.1",
+            build: 13,
+            date: "2026-12-27",
+            headline: "Event-Driven Running-Apps Cache (Major Main-Thread CPU Drop)",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.5.0",
             build: 12,
             date: "2026-12-27",
             headline: "Low-CPU SwiftUI Isolation, Full Custom Palette, App Menus & End-User Guide",
-            changes: recentChanges
+            changes: [
+                "Isolated ClearTaskApp/MainRootView/AboutView/SettingsView from 2s ticks, added Eco vs. Classic Monitoring Mode toggle, 10 themes + 8 accent swatches + full Custom Palette editor, native Settings (Cmd+,) & Help menu, and version-matched End-User Guide (110/110 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.4.1",

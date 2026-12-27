@@ -13,7 +13,8 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.5.0 Build 12`)
+## Key Features (`v2.5.1 Build 13`)
+- **Event-Driven Running-Apps Cache (`v2.5.1`):** Replaces per-tick `NSWorkspace.shared.runningApplications` LaunchServices IPC polling in Eco mode with instant `didLaunch`/`didTerminate` notification caching (Classic mode keeps direct polling; manual Refresh rebuilds immediately).
 - **Low-CPU SwiftUI Redraw Isolation & Monitoring Mode Toggle:** Isolates `WindowGroup`, `MainRootView`, `About`, and `Settings` from 2-second monitor updates so static tabs stay calm; lets users toggle between **Eco Smart-Throttled** (default) and **Classic Direct Polling** inside **Settings → Performance Controls**.
 - **10 Quick-Select Themes, 8 Accent Swatches & Full Custom Color Palette:** Keeps `System`, `Light`, `Dark`, and **AMOLED True Black (`#000000`)**, adds `Ocean Midnight`, `Forest Slate`, `Nord Frost`, `Warm Paper`, `Plum Dusk`, and `High Contrast`, 8 accent swatches + custom picker, and a full color-palette editor with live WCAG contrast check and **Reset Custom Colors**.
 - **Native macOS App Menu Bar & Version-Matched End-User Guide:** Direct **`ClearTask → Settings…` (`Cmd + ,`)** and full **`Help`** menu (`End-User Guide` on `Shift + Cmd + ?`, `Tips & Tricks`, `Recent Changes`, `Version History`, `Privacy & Trust Center`, `About`). In-app guide dynamically tracks the live Version/Build/Arch with install/upgrade/uninstall steps, feature walkthrough, FAQ, and Markdown copy/export.
@@ -73,7 +74,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.5.0_Build12_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.5.1_Build13_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

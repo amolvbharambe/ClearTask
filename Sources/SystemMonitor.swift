@@ -85,6 +85,10 @@ final class SystemMonitor: ObservableObject {
     private weak var alertManager: AlertManager?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
+    private var launchObserver: NSObjectProtocol?
+    private var terminateObserver: NSObjectProtocol?
+    private var runningAppCache: [Int32: RunningAppMeta] = [:]
+    private var hasPrimedRunningApps = false
     private var sleepStartState: (date: Date, batteryPercent: Int, wasOnAC: Bool)?
     private var lastTrendSaveDate: Date = .distantPast
     private var lastOverheadUpdateDate: Date = .distantPast
@@ -133,6 +137,8 @@ final class SystemMonitor: ObservableObject {
         let nc = NSWorkspace.shared.notificationCenter
         if let s = sleepObserver { nc.removeObserver(s) }
         if let w = wakeObserver { nc.removeObserver(w) }
+        if let l = launchObserver { nc.removeObserver(l) }
+        if let t = terminateObserver { nc.removeObserver(t) }
     }
 
     private func installSleepWakeObservers() {
@@ -169,6 +175,47 @@ final class SystemMonitor: ObservableObject {
                 }
             }
         }
+        launchObserver = nc.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier > 0 else { return }
+            self.runningAppCache[app.processIdentifier] = RunningAppMeta(
+                localizedName: app.localizedName,
+                bundleId: app.bundleIdentifier,
+                bundleURL: app.bundleURL,
+                isRegularApp: app.activationPolicy == .regular
+            )
+        }
+        terminateObserver = nc.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self.runningAppCache.removeValue(forKey: app.processIdentifier)
+        }
+    }
+
+    private func rebuildRunningAppCache() {
+        var map: [Int32: RunningAppMeta] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            let pid = app.processIdentifier
+            if pid > 0 {
+                map[pid] = RunningAppMeta(
+                    localizedName: app.localizedName,
+                    bundleId: app.bundleIdentifier,
+                    bundleURL: app.bundleURL,
+                    isRegularApp: app.activationPolicy == .regular
+                )
+            }
+        }
+        runningAppCache = map
+        hasPrimedRunningApps = true
     }
 
     func attach(settings: AppSettings, alertManager: AlertManager) {
@@ -307,19 +354,12 @@ final class SystemMonitor: ObservableObject {
         guard !isSampling else { return }
         isSampling = true
 
-        // Snapshot NSRunningApplication safely on main thread
-        var runningMap: [Int32: RunningAppMeta] = [:]
-        for app in NSWorkspace.shared.runningApplications {
-            let pid = app.processIdentifier
-            if pid > 0 {
-                runningMap[pid] = RunningAppMeta(
-                    localizedName: app.localizedName,
-                    bundleId: app.bundleIdentifier,
-                    bundleURL: app.bundleURL,
-                    isRegularApp: app.activationPolicy == .regular
-                )
-            }
+        // Snapshot NSRunningApplication via event-driven cache in Eco mode (avoids ~160ms/3s main-thread LaunchServices IPC)
+        let useEco = settings?.ecoModeEnabled ?? true
+        if !useEco || forceFreshSensors || !hasPrimedRunningApps {
+            rebuildRunningAppCache()
         }
+        let runningMap = runningAppCache
         let thermalState = ProcessInfo.processInfo.thermalState
 
         sampleQueue.async { [weak self] in
@@ -364,7 +404,6 @@ final class SystemMonitor: ObservableObject {
             snap.uptimeSeconds = Self.readSystemUptimeSeconds()
 
             // 3. Disk Free Space (APFS-friendly; Eco mode caches 10s unless manual Refresh)
-            let useEco = self.settings?.ecoModeEnabled ?? true
             let diskSpace: (free: UInt64, total: UInt64)
             if useEco, !forceFreshSensors, let cached = self.lastDiskSpaceRead, (nowMono - cached.mono) < 10.0 {
                 diskSpace = (cached.free, cached.total)

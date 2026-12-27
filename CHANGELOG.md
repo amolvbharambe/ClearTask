@@ -1,5 +1,10 @@
 # Changelog
 
+## `v2.5.1 (Build 13)` — 2026-12-27
+- **Main-Thread LaunchServices CPU Fix (`SystemMonitor.swift`):** Replaced per-tick `NSWorkspace.shared.runningApplications` IPC queries (found at ~`162 ms / 3s` in `sample` profiling) with an event-driven `runningAppCache` updated via `didLaunchApplicationNotification` / `didTerminateApplicationNotification` in **Eco** mode.
+- **Classic Direct Polling** preserves every-tick scanning, and manual **Refresh (`Cmd + R`)** always rebuilds the cache immediately.
+- Preserves all **110** regression tests and every `v2.5.0` feature.
+
 ## `v2.5.0 (Build 12)` — 2026-12-27
 - **Low-CPU SwiftUI Redraw Isolation:** Moved `SystemMonitor`, `AlertManager`, `NetworkStateMonitor`, and `MenuBarController` into a non-`ObservableObject` `AppRuntime` container and added tiny `MonitorStatusState` leaf views so `WindowGroup`, `MainRootView`, `About`, `Settings`, `Tips`, `Changes`, and `User Guide` stop re-laying out on every 2-second scan.
 - **Monitoring Mode Toggle (Eco vs. Classic):** Lets users choose between **Eco Smart-Throttled** (default: 10s disk/battery cache, 10s self-overhead readout, pause-aware header clock) and **Classic Direct Polling** inside **Settings → Performance Controls**.
