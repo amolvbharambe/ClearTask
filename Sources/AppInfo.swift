@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.3.0"
-    static let buildNumber = 9
+    static let version = "2.4.0"
+    static let buildNumber = 10
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -59,20 +59,28 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.3.0 (Correlation-Aware Intelligence & Richer App Profiles): Root Cause findings now correlate CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps.",
-        "Confidence scoring now requires sustained duration or correlated multi-signal evidence (and lowers honestly when sampling is short or many root/SIP processes are restricted).",
-        "Richer App Behavior Profiles add Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch.",
-        "Calm baseline notices: when an app uses more memory than its baseline while Memory Pressure stays Green, ClearTask explains calmly that no immediate action is necessary instead of alarming the user.",
-        "Expanded zero-dependency regression tests preserving all 91 existing tests."
+        "Release 2.4.0 (Read-Only Storage Intelligence Drill-Down): Added StorageInsights.swift with Largest Files (top 15 >= 1 MB), Old Downloads (30–89d and 90+ days untouched), and Duplicate File Candidates (exact byte size + streaming SHA-256 hash).",
+        "Added Last Scan Timestamp, Scan Completeness badge (Complete / Partial cap reached), and items-inspected count inside Diagnostics → Storage.",
+        "Strictly read-only: zero files are ever deleted automatically, and Show in Finder opens each location safely.",
+        "Expanded zero-dependency regression tests preserving all 99 existing tests."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.4.0",
+            build: 10,
+            date: "2026-12-27",
+            headline: "Read-Only Storage Drill-Down, Old Downloads & Duplicate Candidates",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.3.0",
             build: 9,
             date: "2026-12-27",
             headline: "Correlation-Aware Root Causes & Richer App Profiles",
-            changes: recentChanges
+            changes: [
+                "Multi-signal Root Cause correlation (CPU/Disk/Memory/Thermal), evidence timestamps, Disk/Wakeup/Runtime app profiles, calm green-pressure notices, CI pinned to macos-15 (99/99 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.2.0",

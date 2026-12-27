@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.3.0 (Build 9) Full Regression Tests...")
+        print("Running ClearTask v2.4.0 (Build 10) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -664,6 +664,32 @@ do {
         unreadableProcessCount: 5
     )
     expectEqual("Short profile window (<4 samples) => Low confidence", limited.confidence == "Low", true)
+}
+
+// 21. Release 2.4.0: StorageInsights (largest files, old downloads, duplicate grouping)
+do {
+    let now = Date(timeIntervalSince1970: 1_900_000_000)
+    let f1 = ScannedFileItem(name: "movie.mp4", path: "/Users/test/Movies/movie.mp4", sizeBytes: 500_000_000, modifiedDate: now.addingTimeInterval(-5 * 86400), folderGroup: "Movies")
+    let f2 = ScannedFileItem(name: "installer_copy1.dmg", path: "/Users/test/Downloads/installer_copy1.dmg", sizeBytes: 100_000_000, modifiedDate: now.addingTimeInterval(-100 * 86400), folderGroup: "Downloads")
+    let f3 = ScannedFileItem(name: "installer_copy2.dmg", path: "/Users/test/Desktop/installer_copy2.dmg", sizeBytes: 100_000_000, modifiedDate: now.addingTimeInterval(-10 * 86400), folderGroup: "Desktop")
+    let f4 = ScannedFileItem(name: "recent.pdf", path: "/Users/test/Downloads/recent.pdf", sizeBytes: 2_000_000, modifiedDate: now.addingTimeInterval(-5 * 86400), folderGroup: "Downloads")
+
+    let largest = StorageInsights.topLargestFiles([f4, f2, f1, f3], limit: 2)
+    expectEqual("Top largest returns 2 sorted descending", largest.count == 2 && largest[0].name == "movie.mp4", true)
+
+    let oldDL = StorageInsights.findOldDownloads([f1, f2, f3, f4], now: now, minAgeDays: 30)
+    expectEqual("Finds only old Downloads (100d => 90+ days)", oldDL.count == 1 && oldDL[0].ageBucket == "90+ days", true)
+
+    let sizeCandidates = StorageInsights.candidateDuplicateSizes([f1, f2, f3, f4])
+    expectEqual("Pre-groups only matching 100 MB files", sizeCandidates.count == 1 && sizeCandidates[100_000_000]?.count == 2, true)
+
+    let dups = StorageInsights.groupDuplicatesByHash([
+        (path: f2.path, sizeBytes: f2.sizeBytes, sha256: "abc123"),
+        (path: f3.path, sizeBytes: f3.sizeBytes, sha256: "abc123"),
+        (path: f1.path, sizeBytes: f1.sizeBytes, sha256: "unique999")
+    ])
+    expectEqual("Groups verified duplicate hash into 1 group", dups.count == 1, true)
+    expectEqual("Computes wasted bytes = 1 copy (100 MB)", dups.first?.wastedBytes == 100_000_000, true)
 }
 
         print("")

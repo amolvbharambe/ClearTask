@@ -1,5 +1,11 @@
 # Changelog
 
+## `v2.4.0 (Build 10)` — 2026-12-27
+- **Read-Only Storage Drill-Down (`StorageInsights.swift`, `StorageAnalyzer.swift`):** Adds **Largest Files Found** (top 15 ≥ 1 MB across Downloads, Desktop, Movies, Documents, App Logs, and Trash), **Old Downloads** (`30–89 days` and `90+ days` untouched), and **Duplicate File Candidates** (exact byte size pre-filter + streaming 64 KB `SHA-256` hash across `1 MB – 250 MB`, capped at 60 hashed files per scan to protect SSDs/battery).
+- **Scan Completeness & Timestamps:** Displays Last Scan Timestamp, `Complete` / `Partial (safety cap reached)` badge, and total items inspected inside **Diagnostics → Storage**.
+- **Strictly Read-Only Safety:** Zero files are ever deleted automatically; every item includes a **Show in Finder** button.
+- Regression tests expanded to **104 tests** (all 99 existing tests preserved).
+
 ## `v2.3.0 (Build 9)` — 2026-12-27
 - **Correlation-Aware Root Causes:** Correlates CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps; requires sustained duration or multi-signal correlation for High confidence.
 - **Richer App Behavior Profiles:** Tracks Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch.

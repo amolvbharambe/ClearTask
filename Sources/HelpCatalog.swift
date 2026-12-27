@@ -789,6 +789,22 @@ enum HelpCatalog {
                 why: "Stops ClearTask from blaming a random app based on one isolated spike.",
                 how: "Findings with multiple matching signals over sustained readings earn High confidence; short or limited-visibility readings stay Medium or Low.",
                 extra: "Apps growing in memory while Memory Pressure remains Green trigger a calm info notice instead of a warning."
+            ),
+            HelpTopic(
+                "diag.storage_drilldown",
+                title: "Storage Drill-Down & Scan Completeness",
+                what: "Lists largest individual files, old downloads untouched for 30+ days, and whether the scan finished completely or hit the 25,000-item safety cap.",
+                why: "Helps you spot big space users quickly without crawling your whole drive blindly.",
+                how: "Click Show in Finder next to any item to review it yourself.",
+                extra: "Strictly read-only — ClearTask never deletes files or requests Full Disk Access."
+            ),
+            HelpTopic(
+                "diag.duplicates",
+                title: "Duplicate File Candidates (Read-Only)",
+                what: "Finds identical copies (1 MB – 250 MB) inside Downloads, Desktop, Movies, and Documents by matching exact byte size and streaming SHA-256 hash.",
+                why: "Old duplicate installers or exports often waste gigabytes silently.",
+                how: "Click Show next to each copy to inspect its folder in Finder before keeping the one you want.",
+                extra: "Identification only — capped at 60 candidate files hashed per scan to stay gentle on SSDs and battery. Never deletes automatically."
             )
         ]
 

@@ -21,6 +21,7 @@ struct DiagnosticsHubView: View {
     @State private var steps: [DiagnosticCheckStep] = []
     @State private var batteryDetails = BatteryReader.readDetails()
     @State private var storageFolders: [StorageFolderSummary] = []
+    @State private var storageDeepReport: StorageDeepReport? = nil
     @State private var isScanningStorage = false
     @State private var hasScannedStorage = false
     @State private var exportFormat: ReportExportFormat = .html
@@ -436,6 +437,26 @@ struct DiagnosticsHubView: View {
         }
 
         if hasScannedStorage {
+            if let deep = storageDeepReport {
+                ClearCard(palette: palette, padding: 11) {
+                    HStack(spacing: 10) {
+                        Image(systemName: deep.wasPartiallyCapped ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                            .foregroundColor(deep.wasPartiallyCapped ? .orange : .green)
+                        Text(deep.wasPartiallyCapped ? "Partial scan (safety cap reached)" : "Complete scan of readable home folders")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(palette.primaryText)
+                        Text("• \(deep.filesVisited) items inspected")
+                            .font(.caption)
+                            .foregroundColor(palette.secondaryText)
+                        Spacer()
+                        Text("Scanned at \(deep.scannedAt, style: .time)")
+                            .font(.caption2)
+                            .foregroundColor(palette.secondaryText)
+                        HelpButton(topicID: "diag.storage_drilldown", size: 12)
+                    }
+                }
+            }
+
             let maxBytes = max(1, storageFolders.first?.sizeBytes ?? 1)
             ForEach(storageFolders) { folder in
                 ClearCard(palette: palette, padding: 12) {
@@ -480,6 +501,139 @@ struct DiagnosticsHubView: View {
                         Text(folder.plainExplanation)
                             .font(.caption)
                             .foregroundColor(palette.secondaryText)
+                    }
+                }
+            }
+
+            if let deep = storageDeepReport {
+                // Largest Individual Files
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow(
+                            "Largest Files Found (Read-Only)",
+                            subtitle: "Top individual files >= 1 MB across Downloads, Desktop, Movies, Documents, App Logs, and Trash.",
+                            helpKey: "diag.storage_drilldown",
+                            palette: palette
+                        )
+                        if deep.largestFiles.isEmpty {
+                            Text("No large files (>= 1 MB) found in scanned folders.")
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            ForEach(deep.largestFiles) { file in
+                                HStack(spacing: 10) {
+                                    Image(systemName: "doc.fill").foregroundColor(.accentColor)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(file.name).font(.system(size: 12, weight: .semibold)).foregroundColor(palette.primaryText).lineLimit(1)
+                                        Text(file.folderGroup).font(.caption2).foregroundColor(palette.secondaryText)
+                                    }
+                                    Spacer()
+                                    Text(ByteFormatter.formatBytes(file.sizeBytes, mode: settings.memoryUnitMode))
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundColor(palette.primaryText)
+                                    Button("Show in Finder") {
+                                        monitor.revealInFinder(path: file.path, bundleURL: nil)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                                if file.id != deep.largestFiles.last?.id { Divider().opacity(0.4) }
+                            }
+                        }
+                    }
+                }
+
+                // Old Downloads (30+ days)
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow(
+                            "Old Downloads (30+ Days Untouched)",
+                            subtitle: "Review old installers, zips, or videos inside ~/Downloads — nothing is deleted automatically.",
+                            helpKey: "diag.storage_drilldown",
+                            palette: palette
+                        )
+                        if deep.oldDownloads.isEmpty {
+                            Text("Nice — no downloads older than 30 days found.")
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            ForEach(deep.oldDownloads) { old in
+                                HStack(spacing: 10) {
+                                    Text(old.ageBucket)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background((old.ageDays >= 90 ? Color.orange : Color.blue).opacity(0.14))
+                                        .foregroundColor(old.ageDays >= 90 ? .orange : .blue)
+                                        .cornerRadius(5)
+                                    Text(old.item.name)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundColor(palette.primaryText)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(old.ageDays)d • \(ByteFormatter.formatBytes(old.item.sizeBytes, mode: settings.memoryUnitMode))")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(palette.secondaryText)
+                                    Button("Show in Finder") {
+                                        monitor.revealInFinder(path: old.item.path, bundleURL: nil)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                                if old.id != deep.oldDownloads.last?.id { Divider().opacity(0.4) }
+                            }
+                        }
+                    }
+                }
+
+                // Duplicate File Candidates (Read-Only Identification)
+                ClearCard(palette: palette) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeaderRow(
+                            "Duplicate File Candidates (Identification Only)",
+                            subtitle: "Verified by exact byte size + streaming SHA-256 hash (1 MB – 250 MB). Never deletes anything.",
+                            helpKey: "diag.duplicates",
+                            palette: palette
+                        )
+                        if deep.duplicateGroups.isEmpty {
+                            Text("No exact duplicates (1 MB – 250 MB) detected in scanned folders.")
+                                .font(.callout)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            ForEach(deep.duplicateGroups) { group in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text("\(group.paths.count) identical copies • \(ByteFormatter.formatBytes(group.sizeBytes, mode: settings.memoryUnitMode)) each")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(palette.primaryText)
+                                        Spacer()
+                                        Text("Potential saving: \(ByteFormatter.formatBytes(group.wastedBytes, mode: settings.memoryUnitMode))")
+                                            .font(.caption2)
+                                            .foregroundColor(.orange)
+                                    }
+                                    ForEach(group.paths, id: \.self) { path in
+                                        HStack(spacing: 8) {
+                                            Text(URL(fileURLWithPath: path).lastPathComponent)
+                                                .font(.caption)
+                                                .foregroundColor(palette.secondaryText)
+                                                .lineLimit(1)
+                                            Text("(\(URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent))")
+                                                .font(.caption2)
+                                                .foregroundColor(palette.secondaryText.opacity(0.75))
+                                            Spacer()
+                                            Button("Show") {
+                                                monitor.revealInFinder(path: path, bundleURL: nil)
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.mini)
+                                        }
+                                    }
+                                }
+                                .padding(8)
+                                .background(palette.cardSubtle.opacity(0.6))
+                                .cornerRadius(7)
+                            }
+                        }
                     }
                 }
             }
@@ -592,9 +746,10 @@ struct DiagnosticsHubView: View {
     private func runStorageScan() {
         isScanningStorage = true
         DispatchQueue.global(qos: .utility).async {
-            let result = StorageAnalyzer.scanUserFolders()
+            let report = StorageAnalyzer.scanUserFoldersDeep()
             DispatchQueue.main.async {
-                storageFolders = result
+                storageDeepReport = report
+                storageFolders = report.folders
                 isScanningStorage = false
                 hasScannedStorage = true
             }
