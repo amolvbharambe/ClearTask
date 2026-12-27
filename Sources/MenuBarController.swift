@@ -2,13 +2,14 @@ import AppKit
 import Combine
 import SwiftUI
 
-final class MenuBarController: NSObject {
+final class MenuBarController: NSObject, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var cancellables = Set<AnyCancellable>()
     private weak var monitor: SystemMonitor?
     private weak var settings: AppSettings?
     private var onOpenMainWindow: (() -> Void)?
+    private var lastButtonKey: String = ""
 
     func configure(
         monitor: SystemMonitor,
@@ -20,17 +21,9 @@ final class MenuBarController: NSObject {
         self.onOpenMainWindow = onOpenMainWindow
 
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 320, height: 340)
-        popover.contentViewController = NSHostingController(
-            rootView: MenuBarPopoverView(
-                monitor: monitor,
-                settings: settings,
-                onOpenMain: { [weak self] in
-                    self?.popover.performClose(nil)
-                    self?.onOpenMainWindow?()
-                }
-            )
-        )
+        popover.delegate = self
+        popover.contentSize = NSSize(width: 348, height: 340)
+        popover.contentViewController = nil
 
         setEnabled(settings.showMenuBarMonitor)
 
@@ -63,12 +56,15 @@ final class MenuBarController: NSObject {
                     button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
                 }
                 statusItem = item
+                lastButtonKey = ""
             }
             if let snap = monitor?.snapshot {
                 updateButton(snapshot: snap)
             }
         } else {
             popover.performClose(nil)
+            popover.contentViewController = nil
+            lastButtonKey = ""
             if let item = statusItem {
                 NSStatusBar.system.removeStatusItem(item)
                 statusItem = nil
@@ -79,6 +75,12 @@ final class MenuBarController: NSObject {
     private func updateButton(snapshot: SystemSnapshot) {
         guard let button = statusItem?.button else { return }
         let paused = settings?.isPaused ?? false
+        let cpu = Int(snapshot.totalCPUPercent.rounded())
+        let mem = Int(snapshot.memoryUsedPercent.rounded())
+        let key = paused ? "paused" : (snapshot.isCalibrating ? "cal" : "\(cpu)-\(mem)-\(snapshot.overallHealth.rawValue)")
+        guard key != lastButtonKey else { return }
+        lastButtonKey = key
+
         if paused {
             button.title = " Paused"
             button.image = tintedSymbol("pause.circle.fill", color: .systemOrange)
@@ -86,8 +88,6 @@ final class MenuBarController: NSObject {
             button.title = " ..."
             button.image = tintedSymbol("circle.fill", color: .systemBlue, size: 8)
         } else {
-            let cpu = Int(snapshot.totalCPUPercent.rounded())
-            let mem = Int(snapshot.memoryUsedPercent.rounded())
             button.title = " \(cpu)% • \(mem)%"
             let color: NSColor
             switch snapshot.overallHealth {
@@ -114,9 +114,25 @@ final class MenuBarController: NSObject {
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            if popover.contentViewController == nil, let monitor = monitor, let settings = settings {
+                popover.contentViewController = NSHostingController(
+                    rootView: MenuBarPopoverView(
+                        monitor: monitor,
+                        settings: settings,
+                        onOpenMain: { [weak self] in
+                            self?.popover.performClose(nil)
+                            self?.onOpenMainWindow?()
+                        }
+                    )
+                )
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover.contentViewController = nil
     }
 }
 

@@ -13,7 +13,8 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.4.0 Build 10`)
+## Key Features (`v2.4.1 Build 11`)
+- **Low-CPU & Steady-Memory Monitoring (`v2.4.1`):** Per-PID static metadata caching (keyed by PID + start time + name), `autoreleasepool` draining on background scans, 10-second throttling for slow disk/battery sensors, lazy Menu Bar popover mounting, and pause-aware header status timer.
 - **Read-Only Storage Drill-Down & Duplicate Candidates:** Inside **Diagnostics → Storage**, shows Last Scan Timestamp, Scan Completeness badge (`Complete` / `Partial cap reached`), items-inspected count, **Largest Files Found** (top 15 ≥ 1 MB), **Old Downloads** (`30–89 days` and `90+ days` untouched), and **Duplicate File Candidates** (exact byte size + streaming `SHA-256`, `1 MB – 250 MB`, identification only — zero auto-deletion).
 - **Correlation-Aware Root Causes:** Correlates CPU, Disk I/O, Memory Pressure, and Thermal State per app with matched signal pills and evidence timestamps.
 - **Richer App Profiles & Calm Notices:** Adds Avg/Peak Disk I/O, Avg Wake-ups/sec, and Runtime since launch — plus calm *"no immediate action necessary"* notes when memory grows while Pressure stays Green.
@@ -69,7 +70,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.4.0_Build10_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.4.1_Build11_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

@@ -10,6 +10,20 @@ private struct RunningAppMeta {
     let isRegularApp: Bool
 }
 
+private struct CachedProcessMeta {
+    let identity: ProcessIdentity
+    let rawName: String
+    let execPath: String
+    let bundleURL: URL?
+    let bundleId: String?
+    let isProtected: Bool
+    let isRegularGUI: Bool
+    let category: ProcessCategory
+    let displayName: String
+    let groupKey: String
+    let explanation: String
+}
+
 enum ProcessActionResult {
     case success(String)
     case needsAdminOrProtected(String)
@@ -67,6 +81,9 @@ final class SystemMonitor: ObservableObject {
     // Previous counters & intelligence rolling state accessed only on sampleQueue
     private var prevCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     private var prevProcSamples: [Int32: ProcessDeltaState] = [:]
+    private var staticMetaCache: [Int32: CachedProcessMeta] = [:]
+    private var lastDiskSpaceRead: (mono: TimeInterval, free: UInt64, total: UInt64)?
+    private var lastBatteryRead: (mono: TimeInterval, hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool)?
     private var prevNetByInterface: [String: NetworkCounters] = [:]
     private var prevNetTimestamp: TimeInterval?
     private let historyBuffer = MultiRangeHistoryBuffer()
@@ -274,7 +291,7 @@ final class SystemMonitor: ObservableObject {
         }
     }
 
-    func refreshNow() {
+    func refreshNow(forceFreshSensors: Bool = false) {
         guard !isSampling else { return }
         isSampling = true
 
@@ -295,6 +312,7 @@ final class SystemMonitor: ObservableObject {
 
         sampleQueue.async { [weak self] in
             guard let self = self else { return }
+            autoreleasepool {
             let scanStartMono = ProcessInfo.processInfo.systemUptime
             let now = Date()
             let nowMono = scanStartMono
@@ -333,13 +351,27 @@ final class SystemMonitor: ObservableObject {
             snap.loadAverage1m = Self.readLoadAverage1m()
             snap.uptimeSeconds = Self.readSystemUptimeSeconds()
 
-            // 3. Disk Free Space (APFS-friendly)
-            let diskSpace = Self.readRootDiskSpace()
+            // 3. Disk Free Space (APFS-friendly, throttled to every 10s unless manual Refresh)
+            let diskSpace: (free: UInt64, total: UInt64)
+            if !forceFreshSensors, let cached = self.lastDiskSpaceRead, (nowMono - cached.mono) < 10.0 {
+                diskSpace = (cached.free, cached.total)
+            } else {
+                let fresh = Self.readRootDiskSpace()
+                self.lastDiskSpaceRead = (nowMono, fresh.free, fresh.total)
+                diskSpace = fresh
+            }
             snap.diskFreeBytes = diskSpace.free
             snap.diskTotalBytes = diskSpace.total
 
-            // 4. Battery & Power
-            let power = Self.readBatteryStatus()
+            // 4. Battery & Power (throttled to every 10s unless manual Refresh)
+            let power: (hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool)
+            if !forceFreshSensors, let cached = self.lastBatteryRead, (nowMono - cached.mono) < 10.0 {
+                power = (cached.hasBattery, cached.percent, cached.isCharging, cached.isOnAC)
+            } else {
+                let fresh = Self.readBatteryStatus()
+                self.lastBatteryRead = (nowMono, fresh.hasBattery, fresh.percent, fresh.isCharging, fresh.isOnAC)
+                power = fresh
+            }
             snap.hasBattery = power.hasBattery
             snap.batteryPercent = power.percent
             snap.isCharging = power.isCharging
@@ -564,6 +596,7 @@ final class SystemMonitor: ObservableObject {
                 }
                 self.isSampling = false
             }
+            }
         }
     }
 
@@ -732,9 +765,11 @@ final class SystemMonitor: ObservableObject {
         }
 
         let pathBufferSize = 4096
-        var pathBuffer = [CChar](repeating: 0, count: pathBufferSize)
+        var pathBuffer: [CChar]? = nil
         var newPrevSamples: [Int32: ProcessDeltaState] = [:]
         newPrevSamples.reserveCapacity(Int(actualCount))
+        var newMetaCache: [Int32: CachedProcessMeta] = [:]
+        newMetaCache.reserveCapacity(Int(actualCount))
 
         var entries: [ProcessEntry] = []
         entries.reserveCapacity(Int(actualCount))
@@ -765,12 +800,11 @@ final class SystemMonitor: ObservableObject {
             let rawNameShort = Self.cTupleToString(bsdInfo.pbi_comm)
             let rawName = rawNameLong.isEmpty ? rawNameShort : rawNameLong
 
-            // Executable path
-            var execPath = ""
-            let pathLen = proc_pidpath(pid, &pathBuffer, UInt32(pathBufferSize))
-            if pathLen > 0 {
-                execPath = String(cString: pathBuffer)
-            }
+            let identity = ProcessIdentity(
+                pid: pid,
+                startTimeSec: bsdInfo.pbi_start_tvsec,
+                startTimeUSec: bsdInfo.pbi_start_tvusec
+            )
 
             // Task info (CPU fallback + thread count + RSS fallback)
             var taskInfo = proc_taskinfo()
@@ -813,11 +847,6 @@ final class SystemMonitor: ObservableObject {
             }
             threads = hasTaskInfo ? Int(taskInfo.pti_threadnum) : 0
 
-            let identity = ProcessIdentity(
-                pid: pid,
-                startTimeSec: bsdInfo.pbi_start_tvsec,
-                startTimeUSec: bsdInfo.pbi_start_tvusec
-            )
             let cpuTotalNs = Double(cpuTicks) * Double(timebaseNumer) / Double(timebaseDenom)
 
             let delta = TelemetryMath.computeProcessDelta(
@@ -859,53 +888,84 @@ final class SystemMonitor: ObservableObject {
             let energyScore = max(0, cpuPercent + (wakeupsPerSec * 0.08))
 
             let runMeta = runningMap[pid]
-            let bundleURL = ProcessCatalog.extractAppBundleURL(from: execPath) ?? runMeta?.bundleURL
-            let isProtected = ProcessCatalog.isProtectedSystem(name: rawName, path: execPath, pid: pid)
             let isRegularGUI = runMeta?.isRegularApp ?? false
-
-            let category = ProcessCatalog.classifyCategory(
-                name: rawName,
-                path: execPath,
-                uid: uid,
-                isRegularGUIApp: isRegularGUI,
-                isProtected: isProtected
-            )
-
-            let displayName = ProcessCatalog.friendlyDisplayName(
-                rawName: rawName,
-                bundleURL: bundleURL,
-                runningAppName: runMeta?.localizedName
-            )
-
-            let groupKey: String
-            if let bundleURL = bundleURL {
-                groupKey = "bundle:\(bundleURL.path)"
+            let meta: CachedProcessMeta
+            if let cached = staticMetaCache[pid],
+               cached.identity == identity,
+               cached.rawName == rawName,
+               cached.isRegularGUI == isRegularGUI,
+               cached.bundleId == runMeta?.bundleId,
+               (cached.bundleURL != nil || runMeta?.bundleURL == nil) {
+                meta = cached
             } else {
-                groupKey = "pid:\(pid)"
+                var execPath = ""
+                if pathBuffer == nil {
+                    pathBuffer = [CChar](repeating: 0, count: pathBufferSize)
+                }
+                if var buf = pathBuffer {
+                    let pathLen = proc_pidpath(pid, &buf, UInt32(pathBufferSize))
+                    if pathLen > 0 {
+                        execPath = String(cString: buf)
+                    }
+                    pathBuffer = buf
+                }
+                let bundleURL = ProcessCatalog.extractAppBundleURL(from: execPath) ?? runMeta?.bundleURL
+                let isProtected = ProcessCatalog.isProtectedSystem(name: rawName, path: execPath, pid: pid)
+                let category = ProcessCatalog.classifyCategory(
+                    name: rawName,
+                    path: execPath,
+                    uid: uid,
+                    isRegularGUIApp: isRegularGUI,
+                    isProtected: isProtected
+                )
+                let displayName = ProcessCatalog.friendlyDisplayName(
+                    rawName: rawName,
+                    bundleURL: bundleURL,
+                    runningAppName: runMeta?.localizedName
+                )
+                let groupKey: String
+                if let bundleURL = bundleURL {
+                    groupKey = "bundle:\(bundleURL.path)"
+                } else {
+                    groupKey = "pid:\(pid)"
+                }
+                let explanation = ProcessCatalog.explanation(
+                    for: rawName,
+                    displayName: displayName,
+                    category: category,
+                    isProtected: isProtected
+                )
+                meta = CachedProcessMeta(
+                    identity: identity,
+                    rawName: rawName,
+                    execPath: execPath,
+                    bundleURL: bundleURL,
+                    bundleId: runMeta?.bundleId,
+                    isProtected: isProtected,
+                    isRegularGUI: isRegularGUI,
+                    category: category,
+                    displayName: displayName,
+                    groupKey: groupKey,
+                    explanation: explanation
+                )
             }
+            newMetaCache[pid] = meta
 
             let startSec = TimeInterval(bsdInfo.pbi_start_tvsec)
             let elapsed = startSec > 0 ? max(0, wallNow - startSec) : 0
-
-            let explanation = ProcessCatalog.explanation(
-                for: rawName,
-                displayName: displayName,
-                category: category,
-                isProtected: isProtected
-            )
 
             entries.append(
                 ProcessEntry(
                     pid: pid,
                     ppid: ppid,
                     uid: uid,
-                    name: rawName,
-                    displayName: displayName,
-                    groupKey: groupKey,
-                    bundleId: runMeta?.bundleId,
-                    executablePath: execPath,
-                    bundleURL: bundleURL,
-                    category: category,
+                    name: meta.rawName,
+                    displayName: meta.displayName,
+                    groupKey: meta.groupKey,
+                    bundleId: meta.bundleId,
+                    executablePath: meta.execPath,
+                    bundleURL: meta.bundleURL,
+                    category: meta.category,
                     cpuPercent: cpuPercent,
                     memoryBytes: memoryBytes,
                     diskReadBytesPerSec: readRate,
@@ -913,11 +973,11 @@ final class SystemMonitor: ObservableObject {
                     threads: threads,
                     wakeupsPerSec: wakeupsPerSec,
                     energyScore: energyScore,
-                    isProtectedSystem: isProtected,
+                    isProtectedSystem: meta.isProtected,
                     isCurrentUser: uid == currentUID,
                     isOwnedByRoot: uid == 0,
-                    isRegularGUIApp: isRegularGUI,
-                    plainExplanation: explanation,
+                    isRegularGUIApp: meta.isRegularGUI,
+                    plainExplanation: meta.explanation,
                     elapsedSeconds: elapsed,
                     startTimeSec: bsdInfo.pbi_start_tvsec,
                     startTimeUSec: bsdInfo.pbi_start_tvusec
@@ -926,6 +986,7 @@ final class SystemMonitor: ObservableObject {
         }
 
         prevProcSamples = newPrevSamples
+        staticMetaCache = newMetaCache
         return (entries, totalReadRate, totalWriteRate, unreadableCount, pidReuseResets, selfCPU, selfMemory)
     }
 

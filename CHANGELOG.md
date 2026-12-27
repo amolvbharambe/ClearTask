@@ -1,5 +1,14 @@
 # Changelog
 
+## `v2.4.1 (Build 11)` — 2026-12-27
+- **Low-CPU & Steady-Memory Performance Hotfix:**
+  - Wrapped `SystemMonitor` background scan loop in `autoreleasepool` to drain temporary macOS objects immediately and eliminate large memory swings.
+  - Added per-PID static metadata cache (`identity` + `rawName` + `isRegularGUI` + `bundleId`) so unchanged processes skip repeated `proc_pidpath`, `URL`, and catalog lookups.
+  - Throttled automatic root disk-space and battery polling to every 10s (manual **Refresh** / `Cmd+R` still forces an immediate read).
+  - Lazily mounts `MenuBarPopoverView` only while the popover is open (`popoverDidClose` releases it) and skips redundant menu bar button redraws / symbol allocations.
+  - Paused the header status pill timer while monitoring is **Paused** and matched its cadence to `max(2.0, refreshInterval)`.
+  - Preserves all **104** regression tests and existing features.
+
 ## `v2.4.0 (Build 10)` — 2026-12-27
 - **Read-Only Storage Drill-Down (`StorageInsights.swift`, `StorageAnalyzer.swift`):** Adds **Largest Files Found** (top 15 ≥ 1 MB across Downloads, Desktop, Movies, Documents, App Logs, and Trash), **Old Downloads** (`30–89 days` and `90+ days` untouched), and **Duplicate File Candidates** (exact byte size pre-filter + streaming 64 KB `SHA-256` hash across `1 MB – 250 MB`, capped at 60 hashed files per scan to protect SSDs/battery).
 - **Scan Completeness & Timestamps:** Displays Last Scan Timestamp, `Complete` / `Partial (safety cap reached)` badge, and total items inspected inside **Diagnostics → Storage**.

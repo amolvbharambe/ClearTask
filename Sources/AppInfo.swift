@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.4.0"
-    static let buildNumber = 10
+    static let version = "2.4.1"
+    static let buildNumber = 11
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -59,19 +59,28 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.4.0 (Read-Only Storage Intelligence Drill-Down): Added StorageInsights.swift with Largest Files (top 15 >= 1 MB), Old Downloads (30–89d and 90+ days untouched), and Duplicate File Candidates (exact byte size + streaming SHA-256 hash).",
-        "Added Last Scan Timestamp, Scan Completeness badge (Complete / Partial cap reached), and items-inspected count inside Diagnostics → Storage.",
-        "Strictly read-only: zero files are ever deleted automatically, and Show in Finder opens each location safely.",
-        "Expanded zero-dependency regression tests preserving all 99 existing tests."
+        "Release 2.4.1 (Low-CPU & Steady-Memory Hotfix): Wrapped background scans in autoreleasepool to stop ~115 MB temporary memory swings.",
+        "Cached static process metadata (path, bundle URL, display name, category, and explanation) by PID + start time + name, skipping repeated kernel path lookups for unchanged apps.",
+        "Throttled automatic disk-space and battery reads to every 10s (manual Refresh / Cmd+R still reads instantly).",
+        "Menu Bar popover now mounts lazily only while open, and skips redundant menu bar redraws; header status timer stops when Paused and matches Refresh Speed (≥2s)."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.4.1",
+            build: 11,
+            date: "2026-12-27",
+            headline: "Low-CPU & Steady-Memory Performance Hotfix",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.4.0",
             build: 10,
             date: "2026-12-27",
             headline: "Read-Only Storage Drill-Down, Old Downloads & Duplicate Candidates",
-            changes: recentChanges
+            changes: [
+                "Added StorageInsights.swift with Largest Files (top 15 >= 1 MB), Old Downloads (30–89d and 90+ days), Duplicate File Candidates (size pre-filter + streaming SHA-256), scan completeness badge, and last scan timestamp (104/104 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.3.0",

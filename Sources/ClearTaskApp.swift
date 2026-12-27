@@ -104,7 +104,7 @@ struct ClearTaskApp: App {
             }
             CommandMenu("Monitor") {
                 Button("Refresh Now") {
-                    monitor.refreshNow()
+                    monitor.refreshNow(forceFreshSensors: true)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
@@ -205,7 +205,7 @@ struct MainRootView: View {
                             StatusBadge(level: monitor.snapshot.overallHealth, customText: monitor.snapshot.overallHealth.rawValue)
                             Spacer()
                             Button {
-                                monitor.refreshNow()
+                                monitor.refreshNow(forceFreshSensors: true)
                             } label: {
                                 Image(systemName: "arrow.clockwise")
                                     .font(.system(size: 11, weight: .semibold))
@@ -269,45 +269,60 @@ struct MainRootView: View {
 
                     Spacer()
 
-                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                        let status = TelemetryMath.evaluateFreshness(
-                            lastSampleDate: monitor.lastSampleDate,
-                            refreshInterval: settings.refreshInterval,
-                            isPaused: settings.isPaused,
-                            isCalibrating: monitor.snapshot.isCalibrating,
-                            now: context.date
-                        )
-                        let ageSec = monitor.lastSampleDate.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
-                        let color: Color = {
-                            switch status {
-                            case .live: return .green
-                            case .calibrating: return .blue
-                            case .aging, .paused: return .orange
-                            case .stale: return .red
-                            }
-                        }()
+                    if settings.isPaused {
                         HStack(spacing: 5) {
                             Circle()
-                                .fill(color)
+                                .fill(Color.orange)
                                 .frame(width: 7, height: 7)
-                            Text(status == .paused
-                                 ? "Paused"
-                                 : (status == .calibrating
-                                    ? "Calibrating..."
-                                    : "\(status.rawValue) • \(ageSec)s ago"))
+                            Text("Paused")
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(color)
+                                .foregroundColor(.orange)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(color.opacity(0.13))
+                        .background(Color.orange.opacity(0.13))
                         .cornerRadius(999)
-                        .accessibilityLabel("Data quality \(status.rawValue), last updated \(ageSec) seconds ago")
+                        .accessibilityLabel("Data quality Paused")
+                    } else {
+                        TimelineView(.periodic(from: .now, by: max(2.0, settings.refreshInterval))) { context in
+                            let status = TelemetryMath.evaluateFreshness(
+                                lastSampleDate: monitor.lastSampleDate,
+                                refreshInterval: settings.refreshInterval,
+                                isPaused: settings.isPaused,
+                                isCalibrating: monitor.snapshot.isCalibrating,
+                                now: context.date
+                            )
+                            let ageSec = monitor.lastSampleDate.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
+                            let color: Color = {
+                                switch status {
+                                case .live: return .green
+                                case .calibrating: return .blue
+                                case .aging, .paused: return .orange
+                                case .stale: return .red
+                                }
+                            }()
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(color)
+                                    .frame(width: 7, height: 7)
+                                Text(status == .calibrating
+                                     ? "Calibrating..."
+                                     : "\(status.rawValue) • \(ageSec)s ago")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(color)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(color.opacity(0.13))
+                            .cornerRadius(999)
+                            .accessibilityLabel("Data quality \(status.rawValue), last updated \(ageSec) seconds ago")
+                        }
+                        .id(settings.refreshInterval)
                     }
                     HelpButton(topicID: "data.quality", size: 13)
 
                     Button {
-                        monitor.refreshNow()
+                        monitor.refreshNow(forceFreshSensors: true)
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                             .font(.caption)
