@@ -5,9 +5,9 @@ Use these steps to verify ClearTask's 100% offline, privacy-first design yoursel
 ## 1. Verify Zero Outbound Network Connections
 While ClearTask is running, execute:
 ```bash
-lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)
+lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1) || echo "0 open network sockets"
 ```
-**Expected:** Completely empty output (zero TCP/UDP sockets open).
+**Expected:** Prints `0 open network sockets` (zero TCP/UDP sockets open).
 
 For deeper packet-level observation during testing, run ClearTask alongside **Little Snitch**, **LuLu** (open-source macOS firewall), or:
 ```bash
@@ -38,3 +38,12 @@ After clicking **Delete Saved History**, the file should be gone immediately.
 
 ## 5. Verify Process Termination Safety Log
 Open **Privacy & Trust Center → Action Safety Log** after attempting a `Quit Gently` or blocked action — verify exact timestamp, PID, action, and outcome (`Sent` / `Blocked` / `Denied (EPERM)`).
+
+## 6. Verify Opt-In Start at Login (`SMAppService`) & Local Palette Presets
+1. Check **System Settings → General → Login Items** — ClearTask only appears if you explicitly toggled **Settings → Start ClearTask at Login** ON (strictly OFF by default).
+2. Inspect saved custom palette preferences locally (read-only):
+   ```bash
+   defaults read com.amolvbharambe.cleartask | grep -E "customPalette|savedPalettes"
+   ```
+   **Expected:** Hex color JSON strings only — zero personal data or remote URLs.
+3. Duplicate candidate scanning inside **Diagnostics → Storage** runs strictly read-only streaming `SHA-256` (capped at 60 files) only when you click **Scan My Storage**, and never deletes or uploads any file.

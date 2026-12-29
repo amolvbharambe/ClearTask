@@ -17,7 +17,8 @@ Thanks for your interest in making macOS easier to understand for everyone!
    ```bash
    bash build.sh
    ```
-3. Do not commit compiled `.app`, `.dmg`, `.zip`, `.DS_Store`, or personal logs/reports.
+3. Review [docs/PRIVACY_VERIFICATION.md](docs/PRIVACY_VERIFICATION.md) and confirm zero networking code or personal data leaks (if using `releaseguard audit .`, note that the 5 `eu_gdpr_email_leak` WARNs on Apple Retina `icon_*@2x.png` filenames inside `build.sh` are expected false positives — do not rename `@2x.png`).
+4. Do not commit compiled `.app`, `.dmg`, `.zip`, `.DS_Store`, or personal logs/reports.
 
 ## Inbound License
 By submitting a pull request, you confirm that you have the right to submit the code and agree that it will be licensed under the repository's **MIT License**.

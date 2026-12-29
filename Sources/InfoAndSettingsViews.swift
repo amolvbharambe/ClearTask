@@ -14,8 +14,10 @@ struct SettingsView: View {
     @State private var showCustomPaletteEditor = false
     @State private var newPresetName = ""
     @State private var paletteMessage = ""
+    @State private var paletteMessageIsError = false
     @State private var loginStatus = LoginItemHelper.currentStatus()
     @State private var loginMessage = ""
+    @State private var loginMessageIsError = false
 
     var body: some View {
         ScrollView {
@@ -184,6 +186,7 @@ struct SettingsView: View {
                                         settings.useCustomPalette = false
                                         settings.customPalette = .empty
                                         settings.accentPreset = .blue
+                                        paletteMessageIsError = false
                                         paletteMessage = "Reset active custom colors (saved presets kept below)."
                                     }
                                     .buttonStyle(.bordered)
@@ -216,6 +219,7 @@ struct SettingsView: View {
                                         Button("Save Current Palette") {
                                             let trimmed = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
                                             guard !trimmed.isEmpty else {
+                                                paletteMessageIsError = true
                                                 paletteMessage = "Enter a preset name first."
                                                 return
                                             }
@@ -225,6 +229,7 @@ struct SettingsView: View {
                                             settings.customPalette = cfg
                                             settings.useCustomPalette = true
                                             newPresetName = ""
+                                            paletteMessageIsError = false
                                             paletteMessage = "Saved preset \"\(trimmed)\"."
                                         }
                                         .buttonStyle(.borderedProminent)
@@ -234,7 +239,7 @@ struct SettingsView: View {
                                     if !paletteMessage.isEmpty {
                                         Text(paletteMessage)
                                             .font(.caption2)
-                                            .foregroundColor(.green)
+                                            .foregroundColor(paletteMessageIsError ? .red : .green)
                                     }
 
                                     if settings.savedPalettes.isEmpty {
@@ -258,6 +263,7 @@ struct SettingsView: View {
                                                     if preset.config.accentHex != nil {
                                                         settings.accentPreset = .custom
                                                     }
+                                                    paletteMessageIsError = false
                                                     paletteMessage = "Applied \"\(preset.name)\"."
                                                 }
                                                 .buttonStyle(.bordered)
@@ -271,6 +277,7 @@ struct SettingsView: View {
 
                                                 Button("Delete") {
                                                     settings.savedPalettes = ThemeMath.removePreset(named: preset.name, from: settings.savedPalettes)
+                                                    paletteMessageIsError = false
                                                     paletteMessage = "Deleted \"\(preset.name)\"."
                                                 }
                                                 .buttonStyle(.bordered)
@@ -533,6 +540,7 @@ struct SettingsView: View {
                                     set: { enable in
                                         let result = LoginItemHelper.setEnabled(enable)
                                         loginStatus = result.status
+                                        loginMessageIsError = !result.ok
                                         loginMessage = result.message
                                     }
                                 )
@@ -553,7 +561,7 @@ struct SettingsView: View {
                         if !loginMessage.isEmpty {
                             Text(loginMessage)
                                 .font(.caption2)
-                                .foregroundColor(palette.secondaryText)
+                                .foregroundColor(loginMessageIsError ? .red : palette.secondaryText)
                         }
 
                         HStack {
@@ -633,7 +641,7 @@ struct SettingsView: View {
                 monitor.restartTimer()
             }
         } message: {
-            Text("This only resets ClearTask's own preferences back to default (saved custom palette presets are preserved). None of your Mac settings, apps, or files are touched.")
+            Text("This only resets ClearTask's own preferences back to default (saved custom palette presets and Start at Login registration are preserved). None of your Mac settings, apps, or files are touched.")
         }
         .onAppear {
             loginStatus = LoginItemHelper.currentStatus()
@@ -655,18 +663,21 @@ struct SettingsView: View {
 
     private func exportPalettePreset(_ preset: SavedPalettePreset) {
         guard let data = ThemeMath.encodeSinglePreset(preset) else {
+            paletteMessageIsError = true
             paletteMessage = "Could not encode preset."
             return
         }
         let panel = NSSavePanel()
-        let safeName = preset.name.replacingOccurrences(of: " ", with: "_")
+        let safeName = ThemeMath.safeFilenameComponent(preset.name)
         panel.nameFieldStringValue = "ClearTask_Palette_\(safeName).json"
         panel.allowedContentTypes = [.json]
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try data.write(to: url, options: .atomic)
+                paletteMessageIsError = false
                 paletteMessage = "Exported \(url.lastPathComponent)."
             } catch {
+                paletteMessageIsError = true
                 paletteMessage = "Could not save palette: \(error.localizedDescription)"
             }
         }
@@ -680,6 +691,7 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             guard let data = try? Data(contentsOf: url),
                   let preset = ThemeMath.decodeSinglePreset(from: data) else {
+                paletteMessageIsError = true
                 paletteMessage = "Could not read \(url.lastPathComponent) — pick a valid ClearTask palette JSON."
                 return
             }
@@ -689,6 +701,7 @@ struct SettingsView: View {
             if preset.config.accentHex != nil {
                 settings.accentPreset = .custom
             }
+            paletteMessageIsError = false
             paletteMessage = "Imported and applied \"\(preset.name)\"."
         }
     }
@@ -1021,7 +1034,7 @@ struct AboutView: View {
                             .font(.callout).foregroundColor(palette.secondaryText)
                         Text("• Apple Silicon restricts exact per-app GPU percentages for standard apps; ClearTask shows real CPU, Memory Pressure, Swap, Disk, and Energy estimates honestly.")
                             .font(.callout).foregroundColor(palette.secondaryText)
-                        Text("• Because personal builds stamp version + build into the .app filename, macOS may ask to re-enable Notification permission once after upgrading to a newer renamed .app.")
+                        Text("• Because version-stamped ClearTask builds include version + build in the .app filename, macOS may ask to re-enable Notification permission once after upgrading to a newer renamed .app.")
                             .font(.callout).foregroundColor(palette.secondaryText)
                     }
                 }

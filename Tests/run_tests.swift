@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.6.0 (Build 15) Full Regression Tests...")
+        print("Running ClearTask v2.6.1 (Build 16) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -724,6 +724,19 @@ do {
     let exported = ThemeMath.encodeSinglePreset(p1Updated)
     let imported = ThemeMath.decodeSinglePreset(from: exported)
     expectEqual("Single preset JSON roundtrips cleanly & rejects bad JSON", imported == p1Updated && ThemeMath.decodeSinglePreset(from: Data("bad".utf8)) == nil, true)
+}
+
+// 24. Release 2.6.1: Palette filename sanitization & split storage completeness labels
+do {
+    expectEqual("Sanitizes slashes, colons, backslashes & spaces", ThemeMath.safeFilenameComponent("Day/Night: A\\B") == "Day_Night_A_B", true)
+    expectEqual("Strips leading/trailing dots safely", ThemeMath.safeFilenameComponent("..Night..") == "Night", true)
+    expectEqual("Falls back when preset name has only invalid chars", ThemeMath.safeFilenameComponent("///:::") == "Custom", true)
+    expectEqual("Truncates overly long preset filenames to 48 chars", ThemeMath.safeFilenameComponent(String(repeating: "a", count: 60)).count == 48, true)
+
+    expectEqual("Complete scan label when neither cap hit", StorageInsights.scanCompletenessLabel(wasFolderCapped: false, wasDuplicateHashCapped: false, duplicateFilesHashed: 12).hasPrefix("Complete"), true)
+    expectEqual("Folder-only cap label mentions 25,000-file cap", StorageInsights.scanCompletenessLabel(wasFolderCapped: true, wasDuplicateHashCapped: false, duplicateFilesHashed: 12).contains("25,000-file"), true)
+    expectEqual("Hash-only cap label mentions SHA-256 cap", StorageInsights.scanCompletenessLabel(wasFolderCapped: false, wasDuplicateHashCapped: true, duplicateFilesHashed: 60).contains("60-file SHA-256"), true)
+    expectEqual("Combined cap label mentions both caps", StorageInsights.scanCompletenessLabel(wasFolderCapped: true, wasDuplicateHashCapped: true, duplicateFilesHashed: 60).contains("folder & 60-file SHA-256"), true)
 }
 
         print("")

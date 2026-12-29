@@ -118,6 +118,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
                 popover.contentViewController = NSHostingController(
                     rootView: MenuBarPopoverView(
                         monitor: monitor,
+                        status: monitor.statusState,
                         settings: settings,
                         onOpenMain: { [weak self] in
                             self?.popover.performClose(nil)
@@ -138,6 +139,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
 struct MenuBarPopoverView: View {
     @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var status: MonitorStatusState
     @ObservedObject var settings: AppSettings
     @Environment(\.colorScheme) private var systemScheme
     let onOpenMain: () -> Void
@@ -180,6 +182,16 @@ struct MenuBarPopoverView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(palette.primaryText)
                 Spacer()
+                if status.isAutoSlowed && !settings.isPaused {
+                    Text("Auto-Slow (5s)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.green.opacity(0.14))
+                        .foregroundColor(.green)
+                        .cornerRadius(5)
+                        .help("Polling slowed to 5s to save battery while ClearTask is hidden or battery is below 20%.")
+                }
             }
 
             if !monitor.snapshot.isCalibrating, let drag = monitor.healthScoreReport.topDragFactor {

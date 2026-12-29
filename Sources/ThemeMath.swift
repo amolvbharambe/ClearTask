@@ -127,6 +127,24 @@ enum ThemeMath {
         }
         return decoded
     }
+
+    /// Sanitizes a preset name for safe use inside a single filename component.
+    static func safeFilenameComponent(_ raw: String, fallback: String = "Custom", maxLength: Int = 48) -> String {
+        let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|")
+            .union(.controlCharacters)
+            .union(.whitespacesAndNewlines)
+        var cleaned = raw.unicodeScalars
+            .map { disallowed.contains($0) ? "_" : String($0) }
+            .joined()
+        while cleaned.contains("__") {
+            cleaned = cleaned.replacingOccurrences(of: "__", with: "_")
+        }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "._"))
+        if cleaned.count > maxLength {
+            cleaned = String(cleaned.prefix(maxLength)).trimmingCharacters(in: CharacterSet(charactersIn: "._"))
+        }
+        return cleaned.isEmpty ? fallback : cleaned
+    }
 }
 
 struct SavedPalettePreset: Codable, Equatable, Identifiable {

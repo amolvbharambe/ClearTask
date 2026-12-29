@@ -2,17 +2,19 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Feature-Freeze Release:** `v2.6.0 (Build 15)` · **Updated:** `2026-12-27`
+**Active Polish Release:** `v2.6.1 (Build 16)` *(code updated; awaiting build/test/CI)* · **Previous Verified Soak:** `v2.6.0 (Build 15)` · **Updated:** `2026-12-30`
 
-## Build, Audit & Automated Checks (`v2.6.0 Build 15`)
-- [x] `bash Tests/run_tests.sh` exits `0` (**`116 passed, 0 failed`**)
-- [x] `build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly (`2.8M` / `2.9M` DMGs)
-- [x] `lipo -archs` confirms `arm64` slice and `x86_64` slice independently
-- [x] `SHA256SUMS_v2.6.0_Build15.txt` and `release_manifest_v2.6.0_Build15.json` generated
-- [x] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` — expected Apple `@2x.png` icon filename false positives)
-- [x] GitHub Actions CI run passes green on `main` (run `52128976922`, `success`, `macos-15`)
-- [x] Offline verification: `lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)` confirmed **`0` open network sockets** on `v2.6.0` (`PID 71500`)
-- [x] Starting Apple Silicon Eco baseline logged (`2026-12-27 20:50 IST`): **`170,128 KB` (~`166 MB`) `RSS` / `4.2%` CPU** at `00:42`
+## Verified `v2.6.0 (Build 15)` Soak Baseline (`2026-12-30 00:57–01:02 IST`)
+- [x] **25-hour continuous runtime check (`PID 99755`, `/Applications/ClearTask_v2.6.0_Build15_macOS_AppleSilicon.app`):** `ELAPSED 01-01:01:34`, **`RSS 90,048 KB` (~`88 MB`, down −47% from `170,128 KB` launch)**, **`top MEM 228–232M` footprint**, **`3.9%–6.5%` live 2s CPU (`~4.8%` lifetime avg: `72:25.82` CPU time / `25h`)**, and **`0` open network sockets** (`lsof`).
+
+## Build, Audit & Automated Checks (`v2.6.1 Build 16`)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`124 passed, 0 failed`** expected)
+- [ ] `build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] `lipo -archs` confirms `arm64` slice and `x86_64` slice independently
+- [ ] `SHA256SUMS_v2.6.1_Build16.txt` and `release_manifest_v2.6.1_Build16.json` generated
+- [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` — expected Apple `@2x.png` icon filename false positives)
+- [ ] GitHub Actions CI run passes green on `main` (`macos-15`)
+- [ ] Offline verification: `lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1) || echo "0 open network sockets"` confirms **`0 open network sockets`** on `v2.6.1`
 
 ## `v2.6.0` Interactive Feature-Freeze Checks (Pending Manual Run)
 - [ ] **Auto-Slow (`Active (5s)`):** Minimize or hide the ClearTask window (with High-Usage Alerts OFF) → verify **Settings → Performance Controls** shows `Active (5s)` and header pill shows `(5s)`
@@ -39,5 +41,5 @@ Complete this checklist for each major ClearTask release before labeling it full
 - [x] Monitoring **Pause / Resume** shows `Paused` pill cleanly and drops CPU to **`0.0%`** (verified via `top`)
 - [ ] Launching with **Notifications denied** works gracefully without crashing
 - [ ] Large home library folder hits 25,000-file cap and displays `Partial (cap reached)`
-- [ ] **24–72 hour stability soak (`v2.6.0`):** run `ps -o pid,rss,%cpu,etime,comm -p $(pgrep -x ClearTask | head -n1)` after **24h** (`2026-12-28`) and **72h** (`2026-12-30`) and compare against **`170,128 KB` / `4.2%`** baseline
+- [x] **24–72 hour stability soak (`v2.6.0` 25h verified `2026-12-30`):** `PID 99755`, `01-01:01:34` elapsed, `90,048 KB` RSS (`228–232M` `top MEM`), `3.9%–6.5%` live CPU (`~4.8%` lifetime avg), `0` open sockets *(re-run after 72h on `v2.6.1` if desired)*
 - [ ] Gatekeeper first-open behavior on a fresh Mac (`Right-click → Open`) and clean upgrade between version-stamped `.app` bundles

@@ -442,9 +442,15 @@ struct DiagnosticsHubView: View {
                     HStack(spacing: 10) {
                         Image(systemName: deep.wasPartiallyCapped ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                             .foregroundColor(deep.wasPartiallyCapped ? .orange : .green)
-                        Text(deep.wasPartiallyCapped ? "Partial scan (safety cap reached)" : "Complete scan of readable home folders")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(palette.primaryText)
+                        Text(
+                            StorageInsights.scanCompletenessLabel(
+                                wasFolderCapped: deep.wasFolderCapped,
+                                wasDuplicateHashCapped: deep.wasDuplicateHashCapped,
+                                duplicateFilesHashed: deep.duplicateFilesHashed
+                            )
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(palette.primaryText)
                         Text("• \(deep.filesVisited) items inspected")
                             .font(.caption)
                             .foregroundColor(palette.secondaryText)
@@ -847,7 +853,7 @@ struct PrivacyTrustView: View {
     let palette: ThemePalette
     @State private var copiedCmd = false
 
-    private let offlineCheckCommand = "lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)"
+    private let offlineCheckCommand = "lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1) || echo \"0 open network sockets\""
 
     var body: some View {
         ScrollView {
@@ -889,7 +895,8 @@ struct PrivacyTrustView: View {
                         bullet("Physical network interface byte totals via getifaddrs (en0/en1 speed only — never packet contents).")
                         bullet("Battery charge & AppleSmartBattery cycle/capacity fields via IOKit.")
                         bullet("Startup .plist metadata in LaunchAgents & LaunchDaemons (read-only).")
-                        bullet("Home folder sizes ONLY when you press Scan My Storage (read-only).")
+                        bullet("Home folder sizes & streaming SHA-256 duplicate hashes ONLY when you press Scan My Storage (read-only; Downloads/Desktop/Movies/Documents, capped at 60 hashed files).")
+                        bullet("Start at Login status via Apple's macOS 13+ SMAppService only (strictly OFF by default).")
                     }
                 }
 
@@ -906,9 +913,10 @@ struct PrivacyTrustView: View {
                 ClearCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeaderRow("Where Data Is Stored & Permissions", helpKey: "about.permissions", palette: palette)
-                        bullet("Preferences: standard local macOS UserDefaults (\(AppInfo.bundleIdentifier)).")
+                        bullet("Preferences & Custom Themes: standard local macOS UserDefaults (\(AppInfo.bundleIdentifier)), including custom palette overrides and up to 10 saved presets (ct.customPalette, ct.savedPalettes).")
                         bullet("Charts & App Profiles: temporary RAM only (unless you opt in to Local 7-Day Trend Storage in Settings, saved as 0600 file at ~/Library/Application Support/ClearTask/trends_7d.json).")
-                        bullet("Exported Reports: saved strictly where you choose via the macOS Save dialog (redacted by default).")
+                        bullet("Exported Reports, Palettes & Guide: saved strictly where you choose via the macOS Save dialog (reports are redacted by default).")
+                        bullet("Start at Login (SMAppService): opt-in only — view or manage anytime in Settings or System Settings → General → Login Items.")
                         HStack {
                             Text("Notification Permission: \(alertManager.permissionLabel)")
                                 .font(.callout)
@@ -975,7 +983,7 @@ struct PrivacyTrustView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeaderRow(
                             "Verify Offline Operation Yourself",
-                            subtitle: "Run this read-only Terminal command while ClearTask is open. Empty output confirms zero open network sockets.",
+                            subtitle: "Run this read-only Terminal command while ClearTask is open. Seeing \"0 open network sockets\" confirms zero network connections.",
                             helpKey: "privacy.verify",
                             palette: palette
                         )

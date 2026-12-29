@@ -31,7 +31,7 @@ enum UserGuideBuilder {
            - Older Intel Mac → download the **`Intel` (`x86_64`)** `.dmg`.
         2. **Install:** Double-click the `.dmg`, then drag `\(AppInfo.appName)_v\(AppInfo.version)_Build\(AppInfo.buildNumber)_macOS_\(AppInfo.shortArchTag).app` into your **Applications** folder (or keep it wherever you prefer).
         3. **First launch (ad-hoc signed build):** Local and open-source builds do not carry a paid Apple Developer ID. If macOS Gatekeeper warns on first open, **right-click the app → Open → Open**, or visit **System Settings → Privacy & Security → Open Anyway**.
-        4. **Upgrading:** Quit the running older copy (`Cmd + Q`), move the older versioned `.app` to Trash, and open the newer stamped `.app`. Because the `.app` filename includes the version and build, macOS may ask once to re-allow **Notification permission** if you use High-Usage Alerts.
+        4. **Upgrading:** Quit the running older copy (`Cmd + Q`), move the older versioned `.app` inside `/Applications` to a timestamped Trash folder (or Trash), copy the newer stamped `.app` into `/Applications`, and launch it. Because the `.app` filename includes the version and build, macOS may ask once to re-allow **Notification permission** (and re-enable opt-in **Start at Login**) after upgrading.
 
         ---
 
@@ -153,7 +153,7 @@ struct UserGuideView: View {
                     bullet("Check chip: Apple menu → About This Mac → download AppleSilicon (arm64) for M1–M4 Macs or Intel (x86_64) for older Macs.")
                     bullet("Drag \(AppInfo.appName)_v\(AppInfo.version)_Build\(AppInfo.buildNumber)_macOS_\(AppInfo.shortArchTag).app from the .dmg into Applications.")
                     bullet("First open on ad-hoc signed builds: right-click the app → Open → Open (or System Settings → Privacy & Security → Open Anyway).")
-                    bullet("Upgrading: quit the old copy (Cmd + Q), move the older versioned .app to Trash, and launch the newer one. macOS may re-ask Notification permission once for renamed .app bundles.")
+                    bullet("Upgrading: quit the old copy (Cmd + Q), move the older versioned .app in /Applications to Trash, copy the newer stamped .app into /Applications, and launch it. macOS may re-ask Notification permission once (and re-enable opt-in Start at Login) for renamed .app bundles.")
                 }
 
                 guideCard(title: "3. Uninstall Cleanly", icon: "trash") {

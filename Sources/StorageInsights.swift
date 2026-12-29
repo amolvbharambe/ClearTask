@@ -84,4 +84,22 @@ enum StorageInsights {
         }
         return groups.sorted { $0.wastedBytes > $1.wastedBytes }
     }
+
+    /// Human-readable scan completeness label distinguishing folder caps from duplicate-hash caps.
+    static func scanCompletenessLabel(
+        wasFolderCapped: Bool,
+        wasDuplicateHashCapped: Bool,
+        duplicateFilesHashed: Int
+    ) -> String {
+        switch (wasFolderCapped, wasDuplicateHashCapped) {
+        case (false, false):
+            return "Complete scan of readable home folders"
+        case (true, false):
+            return "Partial scan (25,000-file folder cap reached)"
+        case (false, true):
+            return "Partial duplicate check (\(duplicateFilesHashed)-file SHA-256 cap reached)"
+        case (true, true):
+            return "Partial scan (folder & \(duplicateFilesHashed)-file SHA-256 caps reached)"
+        }
+    }
 }

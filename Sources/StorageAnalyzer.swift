@@ -19,7 +19,13 @@ struct StorageDeepReport {
     let oldDownloads: [OldDownloadItem]
     let duplicateGroups: [DuplicateGroup]
     let filesVisited: Int
-    let wasPartiallyCapped: Bool
+    let duplicateFilesHashed: Int
+    let wasFolderCapped: Bool
+    let wasDuplicateHashCapped: Bool
+
+    var wasPartiallyCapped: Bool {
+        wasFolderCapped || wasDuplicateHashCapped
+    }
 }
 
 enum StorageAnalyzer {
@@ -121,7 +127,8 @@ enum StorageAnalyzer {
         var allFiles: [ScannedFileItem] = []
         var dupPool: [ScannedFileItem] = []
         var totalVisited = 0
-        var anyCapped = false
+        var folderCapped = false
+        var dupHashCapped = false
 
         for spec in targets {
             let folderURL = home.appendingPathComponent(spec.relativePath)
@@ -137,7 +144,7 @@ enum StorageAnalyzer {
                 keepFileRecords: !spec.isCaution || spec.inspectForDuplicates
             )
             totalVisited += scanned.visitedCount
-            if scanned.wasCapped { anyCapped = true }
+            if scanned.wasCapped { folderCapped = true }
 
             folders.append(
                 StorageFolderSummary(
@@ -169,7 +176,7 @@ enum StorageAnalyzer {
         for (size, group) in candidates.sorted(by: { $0.key > $1.key }) {
             for item in group {
                 if hashedCount >= maxDuplicateFilesHashed {
-                    anyCapped = true
+                    dupHashCapped = true
                     break
                 }
                 hashedCount += 1
@@ -189,7 +196,9 @@ enum StorageAnalyzer {
             oldDownloads: Array(oldDownloads.prefix(20)),
             duplicateGroups: Array(dupGroups.prefix(15)),
             filesVisited: totalVisited,
-            wasPartiallyCapped: anyCapped
+            duplicateFilesHashed: hashedCount,
+            wasFolderCapped: folderCapped,
+            wasDuplicateHashCapped: dupHashCapped
         )
     }
 

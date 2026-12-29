@@ -68,10 +68,10 @@ enum HelpCatalog {
             HelpTopic(
                 "nav.charts",
                 title: "Live Charts",
-                what: "Smooth rolling graphs showing the last 60 snapshots of CPU, Memory Pressure, Disk, and Internet activity.",
+                what: "Multi-range rolling graphs (2 min / 15 min / 1 hour / 24 hours) of CPU, Memory Pressure, Disk, and Network activity.",
                 why: "Spot sudden spikes over time (for example, did a backup or video call cause a brief slowdown?).",
-                how: "Switch refresh speed in Settings or click Pause to freeze a chart while inspecting a spike.",
-                extra: "History stays only in temporary memory while ClearTask is open and clears when you quit or press Clear History."
+                how: "Switch ranges above the charts, adjust refresh speed in Settings, or click Pause to freeze a graph while inspecting a spike.",
+                extra: "History stays only in temporary RAM while ClearTask is open unless you opt in to Local 7-Day Trend Storage in Settings."
             ),
             HelpTopic(
                 "nav.startup",
@@ -504,18 +504,18 @@ enum HelpCatalog {
             HelpTopic(
                 "about.unsigned",
                 title: "Local / Ad-Hoc Signed Build Note",
-                what: "Personal local builds compiled on your Mac use ad-hoc code signing rather than a paid Apple Developer certificate.",
+                what: "Local and open-source builds compiled without a paid Apple Developer certificate use ad-hoc code signing.",
                 why: "If copied to another Mac, macOS Gatekeeper may ask you to confirm opening it the first time.",
                 how: "Right-click the app → Open, or visit System Settings → Privacy & Security → Open Anyway.",
-                extra: "Zero malware risk because you compiled it locally from the readable Swift source files in this folder."
+                extra: "Zero hidden code — you can inspect and compile directly from the readable Swift source files in this repository."
             ),
             HelpTopic(
                 "about.track",
                 title: "Build Track & Attribution",
                 what: "Shows who built this copy, which release track it belongs to, and exact version/build.",
-                why: "Confirms authenticity and distinguishes Personal builds from any shared public or office builds.",
+                why: "Confirms authenticity and distinguishes Personal builds from Public Open-Source builds.",
                 how: "Use Copy System Info to share exact version/build details if needed.",
-                extra: "Personal track build compiled offline. No remote website or telemetry endpoint is contacted."
+                extra: "\(AppInfo.releaseTrack) track build compiled offline. No remote website or telemetry endpoint is contacted."
             ),
             HelpTopic(
                 "data.quality",
@@ -608,9 +608,9 @@ enum HelpCatalog {
             HelpTopic(
                 "nav.diagnostics",
                 title: "Diagnostics Hub",
-                what: "Combines the 6-Step Mac Performance Check, Battery Intelligence, read-only Storage Intelligence, and Diagnostic Report Export.",
+                what: "Combines the 6-Step Mac Performance Check, Battery Intelligence, read-only Storage Intelligence, Diagnostic Report Export, and JSON Report Compare.",
                 why: "Perfect when saving a snapshot for yourself or IT support without sharing live private data.",
-                how: "Switch between the 4 tabs at the top of Diagnostics.",
+                how: "Switch between the 5 tabs at the top of Diagnostics.",
                 extra: "Nothing uploads anywhere and nothing deletes files automatically."
             ),
             HelpTopic(
@@ -793,7 +793,7 @@ enum HelpCatalog {
             HelpTopic(
                 "diag.storage_drilldown",
                 title: "Storage Drill-Down & Scan Completeness",
-                what: "Lists largest individual files, old downloads untouched for 30+ days, and whether the scan finished completely or hit the 25,000-item safety cap.",
+                what: "Lists largest individual files, old downloads untouched for 30+ days, and clearly states whether the scan finished completely or hit the 25,000-file folder cap or 60-file SHA-256 duplicate cap.",
                 why: "Helps you spot big space users quickly without crawling your whole drive blindly.",
                 how: "Click Show in Finder next to any item to review it yourself.",
                 extra: "Strictly read-only — ClearTask never deletes files or requests Full Disk Access."

@@ -1,5 +1,13 @@
 # Changelog
 
+## `v2.6.1 (Build 16)` — 2026-12-30
+- **Menu Bar `Auto-Slow (5s)` Indicator (`MenuBarController.swift`):** Observes `MonitorStatusState` so the Menu Bar popover shows a live green `Auto-Slow (5s)` badge when polling drops to `5s` (window hidden/minimized or battery `< 20%`, unless Alerts are ON).
+- **Split Storage Scan Completeness (`StorageInsights.swift`, `StorageAnalyzer.swift`, `DiagnosticsAndPrivacyViews.swift`):** Separates the `25,000`-file folder cap from the `60`-file duplicate `SHA-256` hash cap and shows which cap hit inside the Storage banner.
+- **Palette Export Safety & Error Coloring (`ThemeMath.swift`, `InfoAndSettingsViews.swift`):** Adds `ThemeMath.safeFilenameComponent(_:)` to strip `/`, `\`, `:`, and invalid filename characters on `.json` export; colors palette and Login Item errors red instead of green; clarifies in the Reset alert that saved presets and `Start at Login` registration are preserved.
+- **Privacy, Help & Public Wording Alignment (`DiagnosticsAndPrivacyViews.swift`, `HelpCatalog.swift`, `InfoAndSettingsViews.swift`, `UserGuideView.swift`):** Updates `Privacy & Trust Center` (`SHA-256`, `SMAppService`, `ct.customPalette`/`ct.savedPalettes`, `lsof ... || echo "0 open network sockets"`), `Help` popovers (`2m / 15m / 1h / 24h`, `5` Diagnostics tabs, dynamic track wording), and `/Applications` upgrade note.
+- **Docs & CI Sync:** Refreshes `docs/TECHNICAL_ARCHITECTURE.md`, `docs/PRIVACY_VERIFICATION.md`, `docs/SCREENSHOTS_GUIDE.md`, `README.md`, `CONTRIBUTING.md`, `RELEASE_CHECKLIST.md`, and removes the stale hardcoded `(99 tests)` label in `.github/workflows/build.yml`.
+- Regression tests expanded from **116** to **124 tests**.
+
 ## `v2.6.0 (Build 15)` — 2026-12-27
 - **Auto-Slow Battery Saver (`TelemetryMath.swift`, `SystemMonitor.swift`):** Slows refresh automatically to `5s` when the main window is hidden/minimized/closed or battery `< 20%`, unless High-Usage Alerts are enabled; toggleable in **Settings → Performance Controls** with a live `Active (5s)` badge.
 - **Menu Bar Only Launch & Opt-In `"Start at Login"` (`LoginItemHelper.swift`):** Adds guarded **Start in Menu Bar Only** launch mode (dock reopen restores the window) and opt-in macOS 13+ **`SMAppService.mainApp`** toggle (strictly OFF by default, shows honest `Requires Approval` link).

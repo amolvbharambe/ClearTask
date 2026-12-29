@@ -4,14 +4,14 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.6.0"
-    static let buildNumber = 15
+    static let version = "2.6.1"
+    static let buildNumber = 16
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
     static let authorName = "amolvbharambe"
     static let copyrightLine = "© 2026 \(authorName)"
-    static let releaseDate = "2026-12-27"
+    static let releaseDate = "2026-12-30"
     static let minimumMacOS = "macOS 13.0 (Ventura) or newer"
 
     static var architectureName: String {
@@ -62,19 +62,31 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.6.0 (Battery Smarts, Login Item & Saved Palette Presets): Added Auto-Slow toggle in Settings (slows to 5s when window hidden/minimized or battery < 20%, unless High-Usage Alerts are ON).",
-        "Added Menu Bar Only launch mode (guarded so the menu bar icon stays enabled) and opt-in Start at Login via Apple's macOS 13+ SMAppService (strictly OFF by default, zero admin rights).",
-        "Added Saved Custom Color Presets inside Settings: name/save up to 10 palettes, Apply/Delete, and Export/Import .json palette files (preserved across Reset to Defaults).",
-        "Expanded zero-dependency regression tests from 110 to 116 assertions (Auto-Slow logic + preset upsert/export/import)."
+        "Release 2.6.1 (Polish, Safety & Clarity): Added Auto-Slow (5s) indicator badge inside the Menu Bar popover and split Storage scan completeness labels (25,000-file folder cap vs. 60-file SHA-256 duplicate cap).",
+        "Fixed palette .json export filename sanitization (strips /, :, \\, and invalid characters) and colored palette/Login Item error messages red instead of green.",
+        "Updated Privacy & Trust Center (SHA-256 duplicate hashing, opt-in SMAppService, saved palette storage, and offline lsof hint), Help popovers (multi-range charts & 5 Diagnostics tabs), Reset alert note, and version-matched docs/CI.",
+        "Expanded zero-dependency regression tests from 116 to 124 assertions (filename sanitization + split storage completeness labels)."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.6.1",
+            build: 16,
+            date: "2026-12-30",
+            headline: "Menu Bar Auto-Slow Badge, Storage Cap Clarity, Export Safety & Doc Sync",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.6.0",
             build: 15,
             date: "2026-12-27",
             headline: "Auto-Slow Battery Saver, Menu Bar Only / Login Item & Saved Palette Presets",
-            changes: recentChanges
+            changes: [
+                "Added Auto-Slow toggle in Settings (5s when hidden/minimized or battery < 20%, unless High-Usage Alerts ON).",
+                "Added Menu Bar Only launch mode and opt-in Start at Login via macOS 13+ SMAppService (OFF by default).",
+                "Added Saved Custom Color Presets (up to 10 local palettes + Export/Import .json).",
+                "Expanded regression tests to 116 assertions."
+            ]
         ),
         ChangelogRelease(
             version: "2.5.2",
