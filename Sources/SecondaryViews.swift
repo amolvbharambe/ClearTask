@@ -143,14 +143,54 @@ struct ChartsView: View {
                     }
                 }
 
+                // Live Hardware Power Chart (shown when real measured watts are exposed)
+                let powerValues = points.compactMap { $0.systemPowerWatts }
+                if !powerValues.isEmpty || snap.livePower.primaryWatts != nil {
+                    ClearCard(palette: palette) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                SectionHeaderRow(
+                                    "Live Power Consumption (Watts)",
+                                    subtitle: "\(snap.livePower.sourceLabel)\(snap.livePower.adapterRatedWatts.map { " • \($0) W adapter connected" } ?? "") — zero sudo.",
+                                    helpKey: "chart.power",
+                                    palette: palette
+                                )
+                                if let w = snap.livePower.primaryWatts {
+                                    Text(String(format: "%.1f W", w))
+                                        .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                        .foregroundColor(.yellow)
+                                }
+                            }
+                            LiveLineChart(
+                                series: [
+                                    SeriesData(name: "Power", values: powerValues, color: .yellow)
+                                ],
+                                maxValue: nil,
+                                unitSuffix: " W",
+                                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
+                                palette: palette,
+                                height: 120
+                            )
+                        }
+                    }
+                }
+
+                // Separate Disk Section + Multiple Mounted Disks
                 ClearCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionHeaderRow(
-                            "Disk Read / Write Speed",
-                            subtitle: "Live kilobytes per second (KB/s) across readable apps",
-                            helpKey: "chart.disk",
-                            palette: palette
-                        )
+                        HStack {
+                            SectionHeaderRow(
+                                "Disk Read / Write Speed",
+                                subtitle: "Live kilobytes per second (KB/s) across readable apps • \(monitor.mountedVolumes.count) disk(s) mounted",
+                                helpKey: "chart.disk",
+                                palette: palette
+                            )
+                            Button("Refresh Disks") {
+                                monitor.refreshExternalDrives()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                         LiveLineChart(
                             series: [
                                 SeriesData(name: "Read", values: points.map { $0.diskReadKBps }, color: .teal),
@@ -162,14 +202,45 @@ struct ChartsView: View {
                             palette: palette,
                             height: 135
                         )
+                        if !monitor.mountedVolumes.isEmpty {
+                            Divider().opacity(0.45)
+                            VStack(spacing: 6) {
+                                ForEach(monitor.mountedVolumes) { vol in
+                                    HStack(spacing: 10) {
+                                        Image(systemName: vol.isInternal ? "internaldrive.fill" : "externaldrive.fill")
+                                            .foregroundColor(vol.isVeryLow ? .red : (vol.isLow ? .orange : .teal))
+                                        Text(vol.name)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(palette.primaryText)
+                                        Text(vol.kindLabel)
+                                            .font(.system(size: 10))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(palette.cardSubtle)
+                                            .foregroundColor(palette.secondaryText)
+                                            .cornerRadius(4)
+                                        Spacer()
+                                        Text("\(ByteFormatter.formatDiskGB(vol.freeBytes)) free of \(ByteFormatter.formatDiskGB(vol.totalBytes)) (\(String(format: "%.0f%%", vol.freePercent)))")
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundColor(vol.isLow ? .orange : palette.secondaryText)
+                                        Button("Finder") {
+                                            monitor.revealInFinder(path: vol.path, bundleURL: nil)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
+                // Separate Internet & Multiple Networks Section
                 ClearCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeaderRow(
-                            "Internet Download / Upload Speed",
-                            subtitle: "Active Wi-Fi / Ethernet interface counters (never reads traffic contents)",
+                            "Internet & Networks (Download / Upload)",
+                            subtitle: "Physical network totals exclude VPN tunnels (utun*) to avoid double-counting • never reads traffic contents",
                             helpKey: "chart.net",
                             palette: palette
                         )
@@ -184,6 +255,34 @@ struct ChartsView: View {
                             palette: palette,
                             height: 135
                         )
+                        if !snap.networkInterfaces.isEmpty {
+                            Divider().opacity(0.45)
+                            VStack(spacing: 6) {
+                                ForEach(snap.networkInterfaces) { item in
+                                    let label = networkState.state.interfaceTypes[item.name] ?? item.label
+                                    HStack(spacing: 10) {
+                                        Image(systemName: item.isVirtualVPN ? "lock.shield.fill" : (label.contains("Wi-Fi") ? "wifi" : "cable.connector"))
+                                            .foregroundColor(item.isVirtualVPN ? .purple : .green)
+                                        Text("\(label) (\(item.name))")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(palette.primaryText)
+                                        if item.isVirtualVPN {
+                                            Text("VPN • Not added to total")
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Color.purple.opacity(0.14))
+                                                .foregroundColor(.purple)
+                                                .cornerRadius(4)
+                                        }
+                                        Spacer()
+                                        Text("↓ \(ByteFormatter.formatRate(item.inBytesPerSec))   ↑ \(ByteFormatter.formatRate(item.outBytesPerSec))")
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundColor(palette.secondaryText)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

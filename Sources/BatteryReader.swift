@@ -11,11 +11,82 @@ struct BatteryHealthDetails {
     var designCapacityMAh: Int? = nil
     var maxCapacityMAh: Int? = nil
     var conditionPercent: Int? = nil
+    var livePower: LivePowerReading = LivePowerReading()
     var healthLabel: String = "Desktop / Wall Power"
     var note: String = "No internal battery detected on this Mac."
 }
 
 enum BatteryReader {
+    /// Lightweight live wattage & adapter read via AppleSmartBattery (zero sudo).
+    static func readLivePower() -> LivePowerReading {
+        let matching = IOServiceMatching("AppleSmartBattery")
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return LivePowerReading() }
+        defer { IOObjectRelease(service) }
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let dict = propsRef?.takeRetainedValue() as? [String: Any] else {
+            return LivePowerReading()
+        }
+        return parseLivePower(from: dict)
+    }
+
+    private static func signedMilliAmps(from raw: Any?) -> Int64? {
+        if let n = raw as? NSNumber {
+            return Int64(bitPattern: n.uint64Value)
+        }
+        return nil
+    }
+
+    private static func nonNegativeInt(from raw: Any?) -> Int? {
+        if let n = raw as? NSNumber {
+            let v = n.int64Value
+            return v >= 0 && v <= Int64(Int.max) ? Int(v) : nil
+        }
+        return nil
+    }
+
+    private static func parseLivePower(from dict: [String: Any]) -> LivePowerReading {
+        let external = (dict["ExternalConnected"] as? Bool) ?? false
+        let charging = (dict["IsCharging"] as? Bool) ?? false
+        let voltageMV = nonNegativeInt(from: dict["Voltage"])
+        let rawAmp = dict["InstantAmperage"] ?? dict["Amperage"]
+        let ampMA = signedMilliAmps(from: rawAmp)
+        let timeRem = nonNegativeInt(from: dict["TimeRemaining"])
+
+        var adapterWatts: Int? = nil
+        if let adapter = dict["AdapterDetails"] as? [String: Any] {
+            adapterWatts = nonNegativeInt(from: adapter["Watts"])
+        }
+
+        var systemLoadMW: Int64? = nil
+        var systemPowerInMW: Int64? = nil
+        var batteryPowerMW: Int64? = nil
+        if let telemetry = dict["PowerTelemetryData"] as? [String: Any] {
+            if let v = signedMilliAmps(from: telemetry["SystemLoad"]), v >= 0 && v < 500_000 {
+                systemLoadMW = v
+            }
+            if let v = signedMilliAmps(from: telemetry["SystemPowerIn"]), v >= 0 && v < 500_000 {
+                systemPowerInMW = v
+            }
+            if let v = signedMilliAmps(from: telemetry["BatteryPower"]), abs(v) < 500_000 {
+                batteryPowerMW = v
+            }
+        }
+
+        return TelemetryMath.computeLivePower(
+            voltageMilliVolts: voltageMV,
+            amperageMilliAmps: ampMA,
+            telemetrySystemLoadMW: systemLoadMW,
+            telemetrySystemPowerInMW: systemPowerInMW,
+            telemetryBatteryPowerMW: batteryPowerMW,
+            adapterRatedWatts: adapterWatts,
+            timeRemainingMinutes: timeRem,
+            isExternalConnected: external,
+            isCharging: charging
+        )
+    }
+
     static func readDetails() -> BatteryHealthDetails {
         var details = BatteryHealthDetails()
 
@@ -54,6 +125,7 @@ enum BatteryReader {
             var propsRef: Unmanaged<CFMutableDictionary>?
             if IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
                let dict = propsRef?.takeRetainedValue() as? [String: Any] {
+                details.livePower = parseLivePower(from: dict)
                 if let cycles = dict["CycleCount"] as? Int, cycles >= 0 {
                     details.cycleCount = cycles
                 }

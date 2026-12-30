@@ -48,6 +48,33 @@ struct TimelinePoint: Identifiable {
     let diskWriteKBps: Double
     let netInKBps: Double
     let netOutKBps: Double
+    let systemPowerWatts: Double?
+
+    init(
+        timestamp: Date,
+        cpuUser: Double,
+        cpuSystem: Double,
+        cpuTotal: Double,
+        memoryUsedPercent: Double,
+        swapUsedMB: Double,
+        diskReadKBps: Double,
+        diskWriteKBps: Double,
+        netInKBps: Double,
+        netOutKBps: Double,
+        systemPowerWatts: Double? = nil
+    ) {
+        self.timestamp = timestamp
+        self.cpuUser = cpuUser
+        self.cpuSystem = cpuSystem
+        self.cpuTotal = cpuTotal
+        self.memoryUsedPercent = memoryUsedPercent
+        self.swapUsedMB = swapUsedMB
+        self.diskReadKBps = diskReadKBps
+        self.diskWriteKBps = diskWriteKBps
+        self.netInKBps = netInKBps
+        self.netOutKBps = netOutKBps
+        self.systemPowerWatts = systemPowerWatts
+    }
 }
 
 /// Low-memory rolling timeline keeping 4 resolutions simultaneously in RAM.
@@ -105,6 +132,14 @@ final class MultiRangeHistoryBuffer {
     private func appendTo(_ array: inout [TimelinePoint], point: TimelinePoint, range: HistoryRange, merge: Bool) {
         if merge, let last = array.last, point.timestamp.timeIntervalSince(last.timestamp) < range.bucketSeconds {
             // Running average into current bucket (keeps peaks smooth & memory tiny)
+            let mergedPower: Double? = {
+                switch (last.systemPowerWatts, point.systemPowerWatts) {
+                case let (a?, b?): return (a * 0.7) + (b * 0.3)
+                case let (nil, b?): return b
+                case let (a?, nil): return a
+                case (nil, nil): return nil
+                }
+            }()
             let merged = TimelinePoint(
                 timestamp: point.timestamp,
                 cpuUser: (last.cpuUser * 0.7) + (point.cpuUser * 0.3),
@@ -115,7 +150,8 @@ final class MultiRangeHistoryBuffer {
                 diskReadKBps: (last.diskReadKBps * 0.7) + (point.diskReadKBps * 0.3),
                 diskWriteKBps: (last.diskWriteKBps * 0.7) + (point.diskWriteKBps * 0.3),
                 netInKBps: (last.netInKBps * 0.7) + (point.netInKBps * 0.3),
-                netOutKBps: (last.netOutKBps * 0.7) + (point.netOutKBps * 0.3)
+                netOutKBps: (last.netOutKBps * 0.7) + (point.netOutKBps * 0.3),
+                systemPowerWatts: mergedPower
             )
             array[array.count - 1] = merged
         } else {

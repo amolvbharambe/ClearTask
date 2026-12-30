@@ -7,6 +7,31 @@ struct ExternalDriveInfo: Identifiable {
     let totalBytes: UInt64
     let freeBytes: UInt64
     let isRemovable: Bool
+    let isInternal: Bool
+
+    init(
+        id: String,
+        name: String,
+        path: String,
+        totalBytes: UInt64,
+        freeBytes: UInt64,
+        isRemovable: Bool,
+        isInternal: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.totalBytes = totalBytes
+        self.freeBytes = freeBytes
+        self.isRemovable = isRemovable
+        self.isInternal = isInternal
+    }
+
+    var kindLabel: String {
+        if isRemovable { return "Removable" }
+        if isInternal { return "Internal" }
+        return "External"
+    }
 
     var freePercent: Double {
         guard totalBytes > 0 else { return 100 }
@@ -18,9 +43,9 @@ struct ExternalDriveInfo: Identifiable {
 }
 
 enum ExternalDriveMonitor {
-    /// Lists mounted external/removable volumes (USB drives, SD cards, external SSDs, mounted DMGs).
-    /// Read-only — never auto-ejects or writes to any volume.
-    static func scanMountedExternalDrives() -> [ExternalDriveInfo] {
+    /// Lists all mounted disks (internal root + extra partitions + external/removable drives/DMGs),
+    /// skipping duplicate APFS system firmlink mounts. Strictly read-only.
+    static func scanAllMountedVolumes() -> [ExternalDriveInfo] {
         let keys: [URLResourceKey] = [
             .volumeNameKey,
             .volumeIsInternalKey,
@@ -37,30 +62,46 @@ enum ExternalDriveMonitor {
         }
 
         var list: [ExternalDriveInfo] = []
+        var seenPaths = Set<String>()
         for url in urls {
-            if url.path == "/" { continue }
+            let path = url.path
+            // Avoid duplicate internal APFS system volumes
+            if path.hasPrefix("/System/Volumes/") { continue }
+            if seenPaths.contains(path) { continue }
             guard let vals = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-            let isInternal = vals.volumeIsInternal ?? false
+            let isInternal = vals.volumeIsInternal ?? (path == "/")
             let isRemovable = vals.volumeIsRemovable ?? false
-            if isInternal && !isRemovable { continue }
-
             let total = UInt64(max(0, vals.volumeTotalCapacity ?? 0))
             guard total > 0 else { continue }
             let freeRaw = vals.volumeAvailableCapacityForImportantUsage ?? Int64(vals.volumeAvailableCapacity ?? 0)
             let free = UInt64(max(0, freeRaw))
-            let name = vals.volumeName ?? url.lastPathComponent
+            let fallbackName = path == "/" ? "Macintosh HD" : url.lastPathComponent
+            let name = vals.volumeName ?? fallbackName
 
+            seenPaths.insert(path)
             list.append(
                 ExternalDriveInfo(
-                    id: url.path,
+                    id: path,
                     name: name,
-                    path: url.path,
+                    path: path,
                     totalBytes: total,
                     freeBytes: free,
-                    isRemovable: isRemovable
+                    isRemovable: isRemovable,
+                    isInternal: isInternal
                 )
             )
         }
-        return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return list.sorted { a, b in
+            if a.path == "/" { return true }
+            if b.path == "/" { return false }
+            if a.isInternal != b.isInternal { return a.isInternal && !b.isInternal }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+    }
+
+    /// Lists mounted external/removable volumes (USB drives, SD cards, external SSDs, mounted DMGs).
+    /// Read-only — never auto-ejects or writes to any volume.
+    static func scanMountedExternalDrives() -> [ExternalDriveInfo] {
+        scanAllMountedVolumes().filter { !$0.isInternal || $0.isRemovable }
     }
 }

@@ -47,3 +47,8 @@ Open **Privacy & Trust Center → Action Safety Log** after attempting a `Quit G
    ```
    **Expected:** Hex color JSON strings only — zero personal data or remote URLs.
 3. Duplicate candidate scanning inside **Diagnostics → Storage** runs strictly read-only streaming `SHA-256` (capped at 60 files) only when you click **Scan My Storage**, and never deletes or uploads any file.
+
+## 7. Cross-Check Live Power, Disks & Network Interfaces (`v2.7.0+`)
+- **Live Power (`W`):** Cross-check read-only hardware values via `ioreg -r -c AppleSmartBattery | grep -E '"(Voltage|InstantAmperage|PowerTelemetryData|AdapterDetails)"'` (zero `sudo`).
+- **Multiple Disks:** Compare with `ls /Volumes` (ClearTask excludes `/System/Volumes/*` internal duplicates).
+- **Multiple Networks:** Compare interface names with `netstat -ib` — ClearTask reads byte counters only and excludes VPN tunnels (`utun*`) from physical totals so bandwidth is never double-counted.

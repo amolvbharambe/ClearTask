@@ -482,6 +482,7 @@ struct MainRootView: View {
                         OverviewView(
                             monitor: monitor,
                             settings: settings,
+                            networkState: networkState,
                             palette: palette,
                             onOpenTab: { tab in selectedTab = tab },
                             onRequestQuit: requestQuit

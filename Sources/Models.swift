@@ -270,7 +270,9 @@ struct SystemSnapshot {
     var unreadableProcessCount: Int = 0
     var pidReuseResetCount: Int = 0
     var activeNetworkInterfaces: [String] = []
+    var networkInterfaces: [NetworkInterfaceStats] = []
     var networkSkippedResets: Int = 0
+    var livePower: LivePowerReading = LivePowerReading()
 
     var memoryUsedPercent: Double {
         guard memoryTotalBytes > 0 else { return 0 }
@@ -318,6 +320,7 @@ struct HistorySample: Identifiable {
     let diskWriteKBps: Double
     let netInKBps: Double
     let netOutKBps: Double
+    let systemPowerWatts: Double?
 }
 
 struct StartupItem: Identifiable {

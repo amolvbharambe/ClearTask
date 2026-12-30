@@ -183,6 +183,54 @@ struct DiagnosticsHubView: View {
         ClearCard(palette: palette) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeaderRow(
+                    "Live Power Consumption (Measured)",
+                    subtitle: "Read directly from AppleSmartBattery & PowerTelemetryData (zero sudo). Per-app watts are not exposed to standard non-admin apps.",
+                    helpKey: "diag.live_power",
+                    palette: palette
+                )
+                let pwr = monitor.snapshot.livePower.isAvailable ? monitor.snapshot.livePower : batteryDetails.livePower
+                if !pwr.isAvailable {
+                    Text("Live wattage telemetry is not exposed by macOS on this Mac configuration.")
+                        .font(.callout)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        batteryMiniTile(
+                            "System Draw",
+                            pwr.systemLoadWatts.map { String(format: "%.1f W", $0) } ?? "—",
+                            pwr.sourceLabel
+                        )
+                        batteryMiniTile(
+                            "Adapter Input / Rated",
+                            pwr.adapterInputWatts.map { String(format: "%.1f W", $0) } ?? (pwr.isExternalConnected ? "Connected" : "Unplugged"),
+                            pwr.adapterRatedWatts.map { "\($0) W rated wall adapter" } ?? "Running on battery"
+                        )
+                        batteryMiniTile(
+                            "Battery Flow",
+                            pwr.batteryWatts.map { abs($0) < 0.05 ? "0.0 W (Idle)" : String(format: "%+.1f W", $0) } ?? "—",
+                            pwr.timeRemainingMinutes.map { "~\($0 / 60)h \($0 % 60)m left" } ?? (pwr.isCharging ? "Charging" : (pwr.isExternalConnected ? "On wall power" : "Calculating..."))
+                        )
+                    }
+                    HStack(spacing: 16) {
+                        if let mv = pwr.voltageMilliVolts {
+                            Text(String(format: "Pack Voltage: %.2f V", Double(mv) / 1000.0))
+                                .font(.caption)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        if let ma = pwr.amperageMilliAmps {
+                            Text("Battery Current: \(ma) mA")
+                                .font(.caption)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+        }
+
+        ClearCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeaderRow(
                     "Top Apps by Power Drain (Estimate)",
                     subtitle: "Software estimate based on CPU activity and background wake-ups — NOT an exact watt-meter reading.",
                     helpKey: "metric.energy",
@@ -362,13 +410,13 @@ struct DiagnosticsHubView: View {
 
     @ViewBuilder
     private var storageSection: some View {
-        // External Drives & Mounted Volumes (instant read-only check)
+        // All Mounted Disks & External Volumes (instant read-only check)
         ClearCard(palette: palette) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     SectionHeaderRow(
-                        "External Drives & Mounted Volumes",
-                        subtitle: "USB drives, SD cards, external SSDs & mounted DMGs — read-only, never auto-ejects.",
+                        "Mounted Disks & External Drives",
+                        subtitle: "Internal SSD(s), USB drives, SD cards, external SSDs & mounted DMGs — read-only, never auto-ejects.",
                         helpKey: "diag.external_drives",
                         palette: palette
                     )
@@ -379,19 +427,28 @@ struct DiagnosticsHubView: View {
                     .controlSize(.small)
                 }
 
-                if monitor.externalDrives.isEmpty {
-                    Text("No external or removable drives mounted right now.")
+                if monitor.mountedVolumes.isEmpty {
+                    Text("No mounted volumes found right now.")
                         .font(.callout)
                         .foregroundColor(palette.secondaryText)
                 } else {
-                    ForEach(monitor.externalDrives) { drive in
+                    ForEach(monitor.mountedVolumes) { drive in
                         HStack(spacing: 10) {
-                            Image(systemName: "externaldrive.fill")
+                            Image(systemName: drive.isInternal ? "internaldrive.fill" : "externaldrive.fill")
                                 .foregroundColor(drive.isVeryLow ? .red : (drive.isLow ? .orange : .green))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(drive.name)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(palette.primaryText)
+                                HStack(spacing: 6) {
+                                    Text(drive.name)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(palette.primaryText)
+                                    Text(drive.kindLabel)
+                                        .font(.system(size: 10))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(palette.cardSubtle)
+                                        .foregroundColor(palette.secondaryText)
+                                        .cornerRadius(4)
+                                }
                                 Text("\(ByteFormatter.formatDiskGB(drive.freeBytes)) free of \(ByteFormatter.formatDiskGB(drive.totalBytes)) (\(String(format: "%.0f%%", drive.freePercent)) free)")
                                     .font(.caption)
                                     .foregroundColor(drive.isLow ? .orange : palette.secondaryText)
@@ -403,7 +460,7 @@ struct DiagnosticsHubView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
-                        if drive.id != monitor.externalDrives.last?.id {
+                        if drive.id != monitor.mountedVolumes.last?.id {
                             Divider().opacity(0.4)
                         }
                     }
@@ -893,7 +950,8 @@ struct PrivacyTrustView: View {
                         bullet("CPU, Memory Pressure, Swap, and uptime via Apple's Mach / sysctl APIs.")
                         bullet("App names, PIDs, memory, disk I/O, and wakeup counts via libproc (standard-user scope only).")
                         bullet("Physical network interface byte totals via getifaddrs (en0/en1 speed only — never packet contents).")
-                        bullet("Battery charge & AppleSmartBattery cycle/capacity fields via IOKit.")
+                        bullet("Battery charge, cycle count, capacity, and live PowerTelemetryData watts (when exposed) via AppleSmartBattery IOKit (zero sudo).")
+                        bullet("Mounted internal & external volume free/total capacity (read-only) and NWPathMonitor interface types (zero packet reading).")
                         bullet("Startup .plist metadata in LaunchAgents & LaunchDaemons (read-only).")
                         bullet("Home folder sizes & streaming SHA-256 duplicate hashes ONLY when you press Scan My Storage (read-only; Downloads/Desktop/Movies/Documents, capped at 60 hashed files).")
                         bullet("Start at Login status via Apple's macOS 13+ SMAppService only (strictly OFF by default).")

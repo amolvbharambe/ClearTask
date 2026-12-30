@@ -1,5 +1,12 @@
 # Changelog
 
+## `v2.7.0 (Build 17)` — 2026-12-30
+- **Live Power Consumption (`W`) (`BatteryReader.swift`, `TelemetryMath.swift`, `MainViews.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`):** Reads real measured hardware watts from `AppleSmartBattery` & `PowerTelemetryData` (`SystemLoad`, `SystemPowerIn`, `BatteryPower`, `AdapterDetails.Watts`, `Voltage × signed Int64 Amperage`, guarding `TimeRemaining == 65535`) — zero `sudo`. Adds live `W` card on Overview, optional Live Power (`W`) chart, and Live Power tiles in **Diagnostics → Battery** while keeping per-app Power Drain honestly labeled `(Estimate)`.
+- **Separate `Disk & Drives` and `Internet & Networks` Cards (`DashboardConfig.swift`, `MainViews.swift`):** Splits `diskNet` into 2 independent customizable cards (`5` total) with backwards-compatible decoding so legacy `"diskNet"` JSON layouts migrate cleanly to `[.disk, .network]`.
+- **Multi-Disk Support (`ExternalDriveMonitor.swift`, `SystemMonitor.swift`, `MainViews.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`):** Lists internal SSD(s) plus external/USB/SD/mounted DMGs (skipping duplicate `/System/Volumes/*` APFS firmlink mounts) inside Overview, Live Charts, and Diagnostics → Storage.
+- **Multi-Network Support (`TelemetryMath.swift`, `NetworkStateMonitor.swift`, `SystemMonitor.swift`, `MainViews.swift`, `SecondaryViews.swift`):** Computes per-interface Download/Upload speeds separately (`en0`, `en7`, `pdp_ip*`, etc.) and maps `NWPathMonitor.availableInterfaces` labels. Lists VPN tunnels (`utun*`) separately and excludes them from physical totals to prevent double-counting.
+- Regression tests expanded from **124** to **137 assertions** (`v2.7.0` power math, legacy `diskNet` migration, multi-network VPN separation).
+
 ## `v2.6.1 (Build 16)` — 2026-12-30
 - **Menu Bar `Auto-Slow (5s)` Indicator (`MenuBarController.swift`):** Observes `MonitorStatusState` so the Menu Bar popover shows a live green `Auto-Slow (5s)` badge when polling drops to `5s` (window hidden/minimized or battery `< 20%`, unless Alerts are ON).
 - **Split Storage Scan Completeness (`StorageInsights.swift`, `StorageAnalyzer.swift`, `DiagnosticsAndPrivacyViews.swift`):** Separates the `25,000`-file folder cap from the `60`-file duplicate `SHA-256` hash cap and shows which cap hit inside the Storage banner.

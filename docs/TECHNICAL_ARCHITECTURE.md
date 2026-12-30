@@ -1,13 +1,13 @@
-# Technical Architecture (`v2.6.1 Build 16`)
+# Technical Architecture (`v2.7.0 Build 17`)
 
 ClearTask is a **100% offline, zero-dependency native macOS application** written in **Swift 5**, **SwiftUI**, and **AppKit**, compiled directly with Apple's built-in `swiftc` compiler (no Xcode project required).
 
 ## Module Boundaries (`Sources/`)
-### 1. Pure `Foundation`-Only Core (Tested Directly via `Tests/run_tests.sh` — 124 Assertions)
-- `TelemetryMath.swift` — PID-reuse delta guard (`pbi_start_tvsec` + `pbi_start_tvusec`), per-interface network delta & wrap protection, data freshness states, memory pressure fallback, Quiet Hours window math, and `effectiveRefreshInterval` Auto-Slow calculation.
+### 1. Pure `Foundation`-Only Core (Tested Directly via `Tests/run_tests.sh` — 137 Assertions)
+- `TelemetryMath.swift` — PID-reuse delta guard (`pbi_start_tvsec` + `pbi_start_tvusec`), per-interface network deltas (`computeNetworkInterfaceDeltas` separating physical vs. VPN `utun*` so totals never double-count) & wrap protection, `LivePowerReading` / `computeLivePower` (`PowerTelemetryData` `mW → W`, signed `Int64` amperage, `TimeRemaining == 65535` sentinel guard), data freshness states, memory pressure fallback, Quiet Hours window math, and `effectiveRefreshInterval` Auto-Slow calculation.
 - `IntelligenceEngine.swift` — Multi-range rolling ring buffer (`2m / 15m / 1h / 24h`), weighted `0–100` Health Score with missing-data renormalization & explicit `dataConfidence`, baseline comparison, multi-signal root-cause correlation, per-app behavior profiles, and 90-second post-quit verification.
 - `DiagnosticsEngine.swift` — 6-step diagnostic workflow, privacy redaction, HTML XSS escaping, and TXT/JSON/HTML report rendering.
-- `DashboardConfig.swift` — Customizable Overview layout (`Codable`, bounds-safe reorder, invariant ≥1 visible card, corrupt-data recovery).
+- `DashboardConfig.swift` — Customizable 5-card Overview layout (`processor`, `memory`, `disk`, `network`, `energy`; `Codable`, custom `init(from:)` migrating legacy `"diskNet"` → `[.disk, .network]`, bounds-safe reorder, invariant ≥1 visible card, corrupt-data recovery).
 - `InsightsEngine.swift` — Session worst-moment coalescing (60s window, top 5), sleep drain evaluator, and JSON report parser & diff engine.
 - `TrendPersistence.swift` — Opt-in local 7-day trend store (`~/Library/Application Support/ClearTask/trends_7d.json`, `0600`, max `1008` entries, auto-pruned).
 - `ProcessSafety.swift` — Live TOCTOU revalidation before `terminate()`/`kill()` and bounded 50-entry RAM `ActionAuditEntry` log.
@@ -16,11 +16,11 @@ ClearTask is a **100% offline, zero-dependency native macOS application** writte
 
 ### 2. Native macOS Telemetry & Services
 - `SystemMonitor.swift` — Serial `.utility` queue wrapped in `autoreleasepool`, Mach `host_statistics64`, `libproc` (`proc_listallpids`, `proc_pidinfo`, `proc_pidpath`, `proc_pid_rusage`), `sysctlbyname`, `getifaddrs`, `mach_timebase_info`, monotonic `systemUptime`, `NSWorkspace` sleep/wake observers, per-PID `staticMetaCache`, event-driven `runningAppCache` (`didLaunch`/`didTerminate` in Eco mode), 10s slow-sensor throttling, Auto-Slow (`5s` when hidden/minimized or battery `< 20%`, overridden when Alerts ON), and live PID revalidation on termination.
-- `BatteryReader.swift` — `IOKit.ps` + `AppleSmartBattery` (`kIOMainPortDefault`, `IOObjectRelease` via `defer`).
+- `BatteryReader.swift` — `IOKit.ps` + `AppleSmartBattery` (`kIOMainPortDefault`, `IOObjectRelease` via `defer`), plus `readLivePower()` for `PowerTelemetryData` (`SystemLoad`, `SystemPowerIn`, `BatteryPower`), `AdapterDetails.Watts`, `Voltage`, and signed `InstantAmperage`/`Amperage`.
 - `StorageAnalyzer.swift` — On-demand, read-only home folder scan (`25,000`-file cap/folder) + streaming 64 KB `CryptoKit` `SHA-256` duplicate candidates (`1–250 MB`, `60`-file cap) with separate `wasFolderCapped` / `wasDuplicateHashCapped` reporting.
 - `StartupScanner.swift` — Read-only `LaunchAgents` / `LaunchDaemons` `.plist` reader.
-- `ExternalDriveMonitor.swift` — Read-only `mountedVolumeURLs` checker.
-- `NetworkStateMonitor.swift` — Local `NWPathMonitor` (`Wi-Fi / Ethernet / Hotspot / Offline / Low Data Mode`).
+- `ExternalDriveMonitor.swift` — Read-only `mountedVolumeURLs` checker listing all mounted volumes (`scanAllMountedVolumes()`, internal + external/removable/DMGs, skipping `/System/Volumes/*` duplicates).
+- `NetworkStateMonitor.swift` — Local `NWPathMonitor` (`Wi-Fi / Ethernet / Hotspot / Offline / Low Data Mode` + `availableInterfaces` type map).
 - `LoginItemHelper.swift` — Opt-in macOS 13+ `SMAppService.mainApp` Start at Login wrapper (strictly OFF by default, zero admin rights, zero LaunchAgent plist writes).
 - `AlertManager.swift` — Safe `UNUserNotificationCenter` wrapper with 2-tick debounce, cooldown, Quiet Hours, and daily calendar trigger.
 - `AppInfo.swift`, `Models.swift`, `HelpCatalog.swift`, `ProcessCatalog.swift`.

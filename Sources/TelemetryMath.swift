@@ -36,6 +36,40 @@ struct NetworkDeltaResult {
     let skippedResetCount: Int
 }
 
+struct NetworkInterfaceStats: Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let label: String
+    let isVirtualVPN: Bool
+    let inBytesPerSec: Double
+    let outBytesPerSec: Double
+    let totalInBytes: UInt64
+    let totalOutBytes: UInt64
+    let hadCounterReset: Bool
+}
+
+struct LivePowerReading: Equatable {
+    var isAvailable: Bool = false
+    var systemLoadWatts: Double? = nil
+    var adapterInputWatts: Double? = nil
+    var batteryWatts: Double? = nil // + charging, - discharging
+    var adapterRatedWatts: Int? = nil
+    var voltageMilliVolts: Int? = nil
+    var amperageMilliAmps: Int64? = nil
+    var timeRemainingMinutes: Int? = nil
+    var isExternalConnected: Bool = false
+    var isCharging: Bool = false
+    var sourceLabel: String = "Unavailable"
+
+    /// Best single live wattage figure for display (never invents numbers).
+    var primaryWatts: Double? {
+        if let load = systemLoadWatts, load > 0 { return load }
+        if let bw = batteryWatts, abs(bw) > 0.05 { return abs(bw) }
+        if let inp = adapterInputWatts, inp > 0 { return inp }
+        return nil
+    }
+}
+
 enum DataFreshness: String {
     case calibrating = "Calibrating"
     case live = "Live"
@@ -227,5 +261,155 @@ enum TelemetryMath {
             return max(5.0, base)
         }
         return base
+    }
+
+    /// Computes live hardware wattage from AppleSmartBattery fields (zero sudo).
+    /// Guards against macOS unsigned 64-bit amperage wraparound and TimeRemaining=65535 sentinel.
+    static func computeLivePower(
+        voltageMilliVolts: Int?,
+        amperageMilliAmps: Int64?,
+        telemetrySystemLoadMW: Int64?,
+        telemetrySystemPowerInMW: Int64?,
+        telemetryBatteryPowerMW: Int64?,
+        adapterRatedWatts: Int?,
+        timeRemainingMinutes: Int?,
+        isExternalConnected: Bool,
+        isCharging: Bool
+    ) -> LivePowerReading {
+        let sysLoadW: Double? = telemetrySystemLoadMW.flatMap { $0 >= 0 ? Double($0) / 1000.0 : nil }
+        let inputW: Double? = telemetrySystemPowerInMW.flatMap { $0 >= 0 ? Double($0) / 1000.0 : nil }
+        let battW: Double? = {
+            if let mw = telemetryBatteryPowerMW {
+                return Double(mw) / 1000.0
+            }
+            if let mv = voltageMilliVolts, mv > 0, let ma = amperageMilliAmps {
+                return (Double(mv) * Double(ma)) / 1_000_000.0
+            }
+            return nil
+        }()
+
+        let validTimeRemaining: Int? = {
+            guard let t = timeRemainingMinutes, t > 0, t < 65_535 else { return nil }
+            return t
+        }()
+
+        let available = (sysLoadW != nil) || (inputW != nil) || (battW != nil) || (adapterRatedWatts != nil)
+        let source: String
+        if let load = sysLoadW, load > 0 {
+            source = "System Load (Measured)"
+        } else if battW != nil {
+            source = "Battery Flow (Measured)"
+        } else if inputW != nil {
+            source = "Adapter Input (Measured)"
+        } else {
+            source = "Unavailable"
+        }
+
+        return LivePowerReading(
+            isAvailable: available,
+            systemLoadWatts: sysLoadW,
+            adapterInputWatts: inputW,
+            batteryWatts: battW,
+            adapterRatedWatts: adapterRatedWatts,
+            voltageMilliVolts: voltageMilliVolts,
+            amperageMilliAmps: amperageMilliAmps,
+            timeRemainingMinutes: validTimeRemaining,
+            isExternalConnected: isExternalConnected,
+            isCharging: isCharging,
+            sourceLabel: source
+        )
+    }
+
+    /// Friendly default network interface label when NWPathMonitor doesn't provide one.
+    static func classifyNetworkInterface(_ name: String) -> (label: String, isVirtualVPN: Bool) {
+        if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") {
+            return ("VPN / Tunnel", true)
+        }
+        if name.hasPrefix("pdp_ip") {
+            return ("Cellular / Hotspot", false)
+        }
+        if name == "en0" {
+            return ("Wi-Fi / Primary", false)
+        }
+        if name.hasPrefix("en") {
+            return ("Ethernet / Network", false)
+        }
+        return ("Other", false)
+    }
+
+    /// Computes per-interface Download/Upload rates separately AND returns physical-only totals
+    /// so VPN tunnels (utun*) are shown independently without double-counting traffic.
+    static func computeNetworkInterfaceDeltas(
+        previous: [String: NetworkCounters],
+        current: [String: NetworkCounters],
+        dt: TimeInterval,
+        knownLabels: [String: String] = [:]
+    ) -> (total: NetworkDeltaResult, interfaces: [NetworkInterfaceStats]) {
+        var totalIn: Double = 0
+        var totalOut: Double = 0
+        var matchedPhysical = 0
+        var skippedResets = 0
+        var items: [NetworkInterfaceStats] = []
+
+        for name in current.keys.sorted() {
+            guard let nowCounters = current[name] else { continue }
+            let info = classifyNetworkInterface(name)
+            let label = knownLabels[name] ?? info.label
+
+            var inRate: Double = 0
+            var outRate: Double = 0
+            var hadReset = false
+
+            if dt > 0.2, let prevCounters = previous[name] {
+                if !info.isVirtualVPN { matchedPhysical += 1 }
+                if nowCounters.inBytes >= prevCounters.inBytes {
+                    let dIn = Double(nowCounters.inBytes - prevCounters.inBytes)
+                    inRate = dIn / dt
+                    if !info.isVirtualVPN { totalIn += dIn }
+                } else {
+                    hadReset = true
+                    skippedResets += 1
+                }
+                if nowCounters.outBytes >= prevCounters.outBytes {
+                    let dOut = Double(nowCounters.outBytes - prevCounters.outBytes)
+                    outRate = dOut / dt
+                    if !info.isVirtualVPN { totalOut += dOut }
+                } else {
+                    hadReset = true
+                    skippedResets += 1
+                }
+            }
+
+            items.append(
+                NetworkInterfaceStats(
+                    name: name,
+                    label: label,
+                    isVirtualVPN: info.isVirtualVPN,
+                    inBytesPerSec: inRate,
+                    outBytesPerSec: outRate,
+                    totalInBytes: nowCounters.inBytes,
+                    totalOutBytes: nowCounters.outBytes,
+                    hadCounterReset: hadReset
+                )
+            )
+        }
+
+        // Order physical interfaces first (busiest first), then VPN tunnels
+        items.sort { a, b in
+            if a.isVirtualVPN != b.isVirtualVPN { return !a.isVirtualVPN && b.isVirtualVPN }
+            let aRate = a.inBytesPerSec + a.outBytesPerSec
+            let bRate = b.inBytesPerSec + b.outBytesPerSec
+            if abs(aRate - bRate) > 100 { return aRate > bRate }
+            return a.name < b.name
+        }
+
+        let safeDt = max(0.2001, dt)
+        let total = NetworkDeltaResult(
+            inBytesPerSec: dt > 0.2 ? totalIn / safeDt : 0,
+            outBytesPerSec: dt > 0.2 ? totalOut / safeDt : 0,
+            matchedInterfaces: matchedPhysical,
+            skippedResetCount: skippedResets
+        )
+        return (total, items)
     }
 }

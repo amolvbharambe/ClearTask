@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.6.1"
-    static let buildNumber = 16
+    static let version = "2.7.0"
+    static let buildNumber = 17
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,19 +62,29 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.6.1 (Polish, Safety & Clarity): Added Auto-Slow (5s) indicator badge inside the Menu Bar popover and split Storage scan completeness labels (25,000-file folder cap vs. 60-file SHA-256 duplicate cap).",
-        "Fixed palette .json export filename sanitization (strips /, :, \\, and invalid characters) and colored palette/Login Item error messages red instead of green.",
-        "Updated Privacy & Trust Center (SHA-256 duplicate hashing, opt-in SMAppService, saved palette storage, and offline lsof hint), Help popovers (multi-range charts & 5 Diagnostics tabs), Reset alert note, and version-matched docs/CI.",
-        "Expanded zero-dependency regression tests from 116 to 124 assertions (filename sanitization + split storage completeness labels)."
+        "Release 2.7.0 (Live Power Watts, Separate Disk & Networks, Multi-Disk & Multi-Network): Added real measured live wattage (System Load W, Adapter Input/Rating W, Battery Flow ±W, Voltage V, Current mA) from AppleSmartBattery & PowerTelemetryData — zero sudo, TimeRemaining=65535 guarded.",
+        "Split the combined Disk & Internet Overview card into two independent customizable cards: Disk & Drives and Internet & Networks (existing saved 'diskNet' layouts migrate automatically).",
+        "Added Multi-Disk display (internal SSD(s) + external/USB/SD/mounted DMGs, deduplicating APFS system mounts) inside Overview, Live Charts, and Diagnostics → Storage.",
+        "Added Multi-Network per-interface breakdown (Wi-Fi, Ethernet, Hotspot, plus separate VPN utun* tunnels excluded from physical totals to prevent double-counting) inside Overview and Live Charts, plus a Live Power (W) chart.",
+        "Expanded zero-dependency regression tests from 124 to 137 assertions."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.7.0",
+            build: 17,
+            date: "2026-12-30",
+            headline: "Live Power (W), Separate Disk & Network Cards, Multi-Disk & Multi-Network",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.6.1",
             build: 16,
             date: "2026-12-30",
             headline: "Menu Bar Auto-Slow Badge, Storage Cap Clarity, Export Safety & Doc Sync",
-            changes: recentChanges
+            changes: [
+                "Added Menu Bar Auto-Slow (5s) badge, split Storage folder-vs-SHA-256 cap labels, safe palette filename sanitization, red error feedback, and synced Privacy/Help/CI docs (124/124 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.6.0",

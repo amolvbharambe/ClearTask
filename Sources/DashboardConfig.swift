@@ -3,8 +3,9 @@ import Foundation
 enum DashboardCardID: String, CaseIterable, Identifiable, Codable {
     case processor = "processor"
     case memory = "memory"
+    case disk = "disk"
+    case network = "network"
     case energy = "energy"
-    case diskNet = "diskNet"
 
     var id: String { rawValue }
 
@@ -12,8 +13,9 @@ enum DashboardCardID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .processor: return "Processor Power"
         case .memory: return "Active Memory"
-        case .energy: return "Power Drain (Estimate)"
-        case .diskNet: return "Disk & Internet"
+        case .disk: return "Disk & Drives"
+        case .network: return "Internet & Networks"
+        case .energy: return "Live Power & Drain"
         }
     }
 }
@@ -77,6 +79,48 @@ struct DashboardLayout: Codable, Equatable {
             copy.hiddenCards.append(card)
         }
         return copy
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case cardOrder, hiddenCards, showSecondaryStrip, showLiveChart, showTopApps
+    }
+
+    init(
+        cardOrder: [DashboardCardID],
+        hiddenCards: [DashboardCardID],
+        showSecondaryStrip: Bool,
+        showLiveChart: Bool,
+        showTopApps: Bool
+    ) {
+        self.cardOrder = cardOrder
+        self.hiddenCards = hiddenCards
+        self.showSecondaryStrip = showSecondaryStrip
+        self.showLiveChart = showLiveChart
+        self.showTopApps = showTopApps
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let rawOrder = (try? c.decode([String].self, forKey: .cardOrder)) ?? []
+        let rawHidden = (try? c.decode([String].self, forKey: .hiddenCards)) ?? []
+        self.cardOrder = Self.expandLegacy(rawOrder)
+        self.hiddenCards = Self.expandLegacy(rawHidden)
+        self.showSecondaryStrip = (try? c.decode(Bool.self, forKey: .showSecondaryStrip)) ?? true
+        self.showLiveChart = (try? c.decode(Bool.self, forKey: .showLiveChart)) ?? true
+        self.showTopApps = (try? c.decode(Bool.self, forKey: .showTopApps)) ?? true
+    }
+
+    private static func expandLegacy(_ raw: [String]) -> [DashboardCardID] {
+        var out: [DashboardCardID] = []
+        for token in raw {
+            if token == "diskNet" {
+                out.append(.disk)
+                out.append(.network)
+            } else if let mapped = DashboardCardID(rawValue: token) {
+                out.append(mapped)
+            }
+        }
+        return out
     }
 
     func encode() -> Data? {

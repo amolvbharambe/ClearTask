@@ -156,6 +156,38 @@ enum HelpCatalog {
                 extra: "This is a relative software estimate based on Apple's task energy metrics — not an exact watt-meter reading."
             ),
             HelpTopic(
+                "metric.disk",
+                title: "Disk & Mounted Drives",
+                what: "Shows total live disk read/write speed alongside every mounted disk (internal SSD, extra partitions, USB drives, SD cards, external SSDs, and mounted DMGs).",
+                why: "Separates storage activity from internet speed so you can spot full drives or heavy backups immediately.",
+                how: "Open Live Charts or Diagnostics → Storage to see every disk and click Show in Finder.",
+                extra: "Read-only — ClearTask never auto-ejects, writes, or deletes files on any disk."
+            ),
+            HelpTopic(
+                "metric.network",
+                title: "Internet & Multiple Networks",
+                what: "Shows live Download/Upload totals across physical networks plus a per-interface breakdown (Wi-Fi, Ethernet, Hotspot, and VPN tunnels) whenever multiple networks are active.",
+                why: "Makes it obvious whether Wi-Fi, wired Ethernet, or a VPN tunnel is carrying your traffic.",
+                how: "Open Live Charts to inspect every active interface side by side.",
+                extra: "VPN tunnels (utun*) are listed separately and excluded from the physical total so bandwidth is never double-counted. Zero packet or URL reading."
+            ),
+            HelpTopic(
+                "diag.live_power",
+                title: "Live Power Consumption (Measured Watts)",
+                what: "Displays live total Mac power draw (W), wall-adapter input/rating (W), battery charging/discharging flow (±W), pack voltage (V), and current (mA) from AppleSmartBattery.",
+                why: "Shows how much real hardware energy your Mac is drawing right now — zero sudo required.",
+                how: "Check Overview → Live Power, Live Charts → Power, or Diagnostics → Battery. Time Remaining hides Apple's 65535 sentinel automatically.",
+                extra: "Measured total wattage only. Exact per-app watts require sudo powermetrics, so per-app Power Drain remains clearly labeled (Estimate)."
+            ),
+            HelpTopic(
+                "chart.power",
+                title: "Live Power Consumption Chart",
+                what: "Rolling history of measured System Load / Battery Flow wattage over 2 min, 15 min, 1 hour, or 24 hours.",
+                why: "Spots sustained high-wattage workloads or charger throttling while plugged in or on battery.",
+                how: "Visible automatically whenever your Mac exposes live AppleSmartBattery wattage.",
+                extra: "Zero sudo and zero fabricated numbers — hidden cleanly if macOS does not expose live watts."
+            ),
+            HelpTopic(
                 "metric.disk_net",
                 title: "Disk & Internet Activity",
                 what: "Live read/write speed on your Mac's drive and download/upload speed over active network interfaces (Wi-Fi / Ethernet).",

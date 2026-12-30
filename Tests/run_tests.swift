@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.6.1 (Build 16) Full Regression Tests...")
+        print("Running ClearTask v2.7.0 (Build 17) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -414,7 +414,7 @@ do {
 // 15. DashboardLayout customization, bounds safety, last-card guard & persistence
 do {
     let def = DashboardLayout.defaultLayout
-    expectEqual("Default layout has 4 visible cards", def.visibleCardsInOrder.count == 4, true)
+    expectEqual("Default layout has 5 visible cards", def.visibleCardsInOrder.count == 5, true)
 
     let movedUpAtTop = def.moving(.processor, direction: -1)
     expectEqual("Moving top card up stays in bounds", movedUpAtTop.normalizedOrder().first == .processor, true)
@@ -426,7 +426,8 @@ do {
     hiding = hiding.togglingVisibility(.processor)
     hiding = hiding.togglingVisibility(.memory)
     hiding = hiding.togglingVisibility(.energy)
-    hiding = hiding.togglingVisibility(.diskNet) // Must be blocked so 1 card stays visible!
+    hiding = hiding.togglingVisibility(.disk)
+    hiding = hiding.togglingVisibility(.network) // Must be blocked so 1 card stays visible!
     expectEqual("Cannot hide last remaining metric card", hiding.visibleCardsInOrder.count == 1, true)
 
     let encoded = swapped.togglingVisibility(.energy).encode()
@@ -737,6 +738,67 @@ do {
     expectEqual("Folder-only cap label mentions 25,000-file cap", StorageInsights.scanCompletenessLabel(wasFolderCapped: true, wasDuplicateHashCapped: false, duplicateFilesHashed: 12).contains("25,000-file"), true)
     expectEqual("Hash-only cap label mentions SHA-256 cap", StorageInsights.scanCompletenessLabel(wasFolderCapped: false, wasDuplicateHashCapped: true, duplicateFilesHashed: 60).contains("60-file SHA-256"), true)
     expectEqual("Combined cap label mentions both caps", StorageInsights.scanCompletenessLabel(wasFolderCapped: true, wasDuplicateHashCapped: true, duplicateFilesHashed: 60).contains("folder & 60-file SHA-256"), true)
+}
+
+// 25. Release 2.7.0: Live Power (W), legacy DashboardLayout migration & Multi-Network VPN separation
+do {
+    // 25a. PowerTelemetryData mW -> W + TimeRemaining=65535 sentinel ignored
+    let acTelemetry = TelemetryMath.computeLivePower(
+        voltageMilliVolts: 12_308,
+        amperageMilliAmps: 0,
+        telemetrySystemLoadMW: 43_899,
+        telemetrySystemPowerInMW: 43_899,
+        telemetryBatteryPowerMW: 0,
+        adapterRatedWatts: 90,
+        timeRemainingMinutes: 65_535,
+        isExternalConnected: true,
+        isCharging: false
+    )
+    expectApprox("Telemetry SystemLoad converts mW to 43.9 W", acTelemetry.systemLoadWatts ?? 0, 43.899, tolerance: 0.01)
+    expectEqual("Adapter rated watts captured (90 W)", acTelemetry.adapterRatedWatts == 90, true)
+    expectEqual("TimeRemaining 65535 sentinel ignored as nil", acTelemetry.timeRemainingMinutes == nil, true)
+    expectEqual("Primary watts prefers SystemLoad on AC", acTelemetry.sourceLabel == "System Load (Measured)", true)
+
+    // 25b. Battery fallback: signed negative discharge (Voltage * mA)
+    let discharging = TelemetryMath.computeLivePower(
+        voltageMilliVolts: 12_000,
+        amperageMilliAmps: -1_500,
+        telemetrySystemLoadMW: nil,
+        telemetrySystemPowerInMW: nil,
+        telemetryBatteryPowerMW: nil,
+        adapterRatedWatts: nil,
+        timeRemainingMinutes: 245,
+        isExternalConnected: false,
+        isCharging: false
+    )
+    expectApprox("Negative amperage gives -18.0 W battery flow", discharging.batteryWatts ?? 0, -18.0, tolerance: 0.01)
+    expectApprox("Primary watts shows abs 18.0 W discharging", discharging.primaryWatts ?? 0, 18.0, tolerance: 0.01)
+    expectEqual("Valid time remaining preserved (245 min)", discharging.timeRemainingMinutes == 245, true)
+
+    // 25c. DashboardLayout legacy "diskNet" JSON migrates cleanly into [.disk, .network]
+    let legacyJSON = """
+    {"cardOrder":["processor","memory","energy","diskNet"],"hiddenCards":["diskNet"],"showSecondaryStrip":true,"showLiveChart":true,"showTopApps":true}
+    """.data(using: .utf8)
+    let migrated = DashboardLayout.decode(from: legacyJSON)
+    expectEqual("Legacy diskNet expands to disk + network in order", migrated.cardOrder == [.processor, .memory, .energy, .disk, .network], true)
+    expectEqual("Legacy hidden diskNet hides both disk + network", migrated.hiddenCards.contains(.disk) && migrated.hiddenCards.contains(.network), true)
+
+    // 25d. Multi-network deltas exclude VPN (utun*) from physical total while reporting it separately
+    let prevNet: [String: NetworkCounters] = [
+        "en0": NetworkCounters(inBytes: 1_000, outBytes: 200),
+        "en7": NetworkCounters(inBytes: 500, outBytes: 100),
+        "utun3": NetworkCounters(inBytes: 1_000, outBytes: 200)
+    ]
+    let currNet: [String: NetworkCounters] = [
+        "en0": NetworkCounters(inBytes: 3_000, outBytes: 600),
+        "en7": NetworkCounters(inBytes: 1_500, outBytes: 300),
+        "utun3": NetworkCounters(inBytes: 3_000, outBytes: 600)
+    ]
+    let multiNet = TelemetryMath.computeNetworkInterfaceDeltas(previous: prevNet, current: currNet, dt: 2.0)
+    expectApprox("Physical total excludes VPN (1500 B/s down)", multiNet.total.inBytesPerSec, 1_500.0)
+    expectEqual("Reports all 3 interfaces separately", multiNet.interfaces.count == 3, true)
+    expectEqual("utun3 flagged as virtual VPN", multiNet.interfaces.first(where: { $0.name == "utun3" })?.isVirtualVPN == true, true)
+    expectEqual("Physical en0 sorted ahead of VPN utun3", multiNet.interfaces.first?.name == "en0", true)
 }
 
         print("")

@@ -13,7 +13,10 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.6.1 Build 16`)
+## Key Features (`v2.7.0 Build 17`)
+- **Live Power Consumption (`W`):** Displays real measured **System Load (`W`)**, **Adapter Input / Rated (`W`)**, **Battery Flow (`±W`)**, **Voltage (`V`)**, and **Current (`mA`)** from `AppleSmartBattery` / `PowerTelemetryData` (zero `sudo`, guards `TimeRemaining=65535`), with an optional **Live Power (`W`)** chart while keeping per-app Power Drain honestly labeled `(Estimate)`.
+- **Separate `Disk & Drives` and `Internet & Networks` Cards:** Splits the combined card into two independent customizable Overview cards (`5` total; existing saved `diskNet` layouts migrate automatically).
+- **Multiple Disks & Multiple Networks:** Lists internal + external/removable disks (deduplicating APFS system mounts) inside **Overview**, **Live Charts**, and **Diagnostics → Storage**; shows per-interface live Download/Upload speeds (`Wi-Fi`, `Ethernet`, `Hotspot`, plus separate VPN `utun*` tunnels excluded from physical totals to avoid double-counting) inside **Overview** and **Live Charts**.
 - **Auto-Slow Battery Saver & Menu Bar Badge:** Automatically slows polling to `5s` when the main window is hidden/minimized/closed or battery is `< 20%` (unless High-Usage Alerts are enabled), with a Settings toggle and live **`Auto-Slow (5s)`** pill inside the Menu Bar popover.
 - **Menu Bar Only Launch & Opt-In `"Start at Login"`:** Launches quietly into the top menu bar (guarded so the icon stays enabled) plus opt-in macOS 13+ `SMAppService` Login Item toggle (strictly OFF by default, zero admin rights).
 - **Saved Custom Color Presets (`.json`):** Name and save up to 10 custom palettes locally, Apply/Delete, and Export/Import `.json` palette files with safe filename sanitization (preserved across Reset to Defaults).
@@ -72,7 +75,7 @@ See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-review
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 124 zero-dependency regression tests
+# 1. Run all 137 zero-dependency regression tests
 bash Tests/run_tests.sh
 
 # 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS + release manifest
@@ -80,7 +83,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.6.1_Build16_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.7.0_Build17_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

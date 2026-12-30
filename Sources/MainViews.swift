@@ -4,6 +4,7 @@ import SwiftUI
 struct OverviewView: View {
     @ObservedObject var monitor: SystemMonitor
     @ObservedObject var settings: AppSettings
+    @ObservedObject var networkState: NetworkStateMonitor
     let palette: ThemePalette
     let onOpenTab: (SidebarTab) -> Void
     let onRequestQuit: (Int32, String, Bool, Bool) -> Void // pid, name, isProtected, isForce
@@ -190,14 +191,12 @@ struct OverviewView: View {
                 let visibleCards = settings.dashboardLayout.visibleCardsInOrder
                 VStack(spacing: 14) {
                     ForEach(Array(stride(from: 0, to: visibleCards.count, by: 2)), id: \.self) { rowStart in
-                        HStack(spacing: 14) {
+                        HStack(alignment: .top, spacing: 14) {
                             dashboardMetricCard(visibleCards[rowStart])
                                 .frame(maxWidth: .infinity)
                             if rowStart + 1 < visibleCards.count {
                                 dashboardMetricCard(visibleCards[rowStart + 1])
                                     .frame(maxWidth: .infinity)
-                            } else if visibleCards.count > 1 {
-                                Color.clear.frame(maxWidth: .infinity)
                             }
                         }
                     }
@@ -406,37 +405,206 @@ struct OverviewView: View {
                 palette: palette
             )
         case .energy:
+            let pwr = snap.livePower
+            let wattsText: String = {
+                if let w = pwr.primaryWatts {
+                    return String(format: "%.1f W", w)
+                }
+                return snap.isCalibrating ? "Calibrating" : (energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Medium" : "High"))
+            }()
+            let pwrDetail: String = {
+                var parts: [String] = []
+                if let load = pwr.systemLoadWatts, load > 0 {
+                    parts.append("System Load (Measured)")
+                } else if let bw = pwr.batteryWatts, abs(bw) > 0.05 {
+                    parts.append(bw > 0 ? String(format: "Charging +%.1f W", bw) : String(format: "Discharging %.1f W", bw))
+                }
+                if let rated = pwr.adapterRatedWatts, pwr.isExternalConnected {
+                    parts.append("\(rated) W adapter")
+                } else if snap.hasBattery {
+                    parts.append("\(snap.batteryPercent)% \(snap.isOnACPower ? "AC" : "battery")")
+                }
+                let estText = energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Med" : "High")
+                parts.append("App drain: \(estText) (Est.)")
+                return parts.joined(separator: " • ")
+            }()
+            let pwrProgress: Double = {
+                if let w = pwr.primaryWatts {
+                    let maxScale = Double(max(60, pwr.adapterRatedWatts ?? 90))
+                    return min(1.0, w / maxScale)
+                }
+                return min(1.0, totalEnergyIndex / 180.0)
+            }()
             MetricCard(
-                title: "Power Drain (Estimate)",
-                technicalSubtitle: "Estimated Energy Impact",
-                value: snap.isCalibrating ? "Calibrating" : (energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Medium" : "High")),
-                detail: snap.hasBattery
-                    ? (snap.isOnACPower ? "Plugged in (\(snap.batteryPercent)% measured)" : "On battery (\(snap.batteryPercent)% measured)")
-                    : "Wall Power (Desktop Mac)",
-                progress: snap.isCalibrating ? 0 : min(1.0, totalEnergyIndex / 180.0),
+                title: pwr.primaryWatts != nil ? "Live Power" : "Power Drain (Estimate)",
+                technicalSubtitle: pwr.sourceLabel,
+                value: wattsText,
+                detail: pwrDetail,
+                progress: snap.isCalibrating ? 0 : pwrProgress,
                 level: snap.isCalibrating ? .calm : energyLevel,
                 icon: "bolt.heart.fill",
-                helpKey: "metric.energy",
+                helpKey: pwr.primaryWatts != nil ? "diag.live_power" : "metric.energy",
                 showTechnical: settings.showTechnicalLabels,
                 lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
             )
-        case .diskNet:
-            MetricCard(
-                title: "Disk & Internet",
-                technicalSubtitle: snap.activeNetworkInterfaces.isEmpty
-                    ? "Storage I/O & Network"
-                    : "Interfaces: \(snap.activeNetworkInterfaces.joined(separator: ", "))",
-                value: snap.isCalibrating ? "Calibrating" : "↓ \(ByteFormatter.formatRate(snap.netInBytesPerSec))",
-                detail: "↑ \(ByteFormatter.formatRate(snap.netOutBytesPerSec)) • Disk R/W: \(ByteFormatter.formatRate(snap.diskTotalBytesPerSec))",
-                progress: snap.isCalibrating ? 0 : min(1.0, (snap.diskTotalBytesPerSec / 150_000_000.0)),
-                level: snap.diskTotalBytesPerSec > 80_000_000 ? .busy : .calm,
-                icon: "network",
-                helpKey: "metric.disk_net",
-                showTechnical: settings.showTechnicalLabels,
-                lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
-                palette: palette
-            )
+        case .disk:
+            overviewDiskCard
+        case .network:
+            overviewNetworkCard
+        }
+    }
+
+    @ViewBuilder
+    private var overviewDiskCard: some View {
+        let volumes = monitor.mountedVolumes
+        let diskLevel: HealthLevel = snap.diskTotalBytesPerSec > 80_000_000 ? .busy : (snap.diskFreeBytes < 10_000_000_000 ? .heavy : .calm)
+        ClearCard(palette: palette, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "internaldrive.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(diskLevel.color)
+                    Text("Disk & Drives")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(palette.secondaryText)
+                    if volumes.count > 1 {
+                        Text("\(volumes.count) disks")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(palette.accent.opacity(0.14))
+                            .foregroundColor(palette.accent)
+                            .cornerRadius(4)
+                    }
+                    Spacer()
+                    HelpButton(topicID: "metric.disk", size: 12)
+                }
+
+                Text(snap.isCalibrating ? "Calibrating" : "R \(ByteFormatter.formatRate(snap.diskReadBytesPerSec)) • W \(ByteFormatter.formatRate(snap.diskWriteBytesPerSec))")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(palette.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                if volumes.isEmpty {
+                    Text("Free on main disk: \(ByteFormatter.formatDiskGB(snap.diskFreeBytes)) of \(ByteFormatter.formatDiskGB(snap.diskTotalBytes))")
+                        .font(.caption)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    VStack(spacing: 4) {
+                        ForEach(volumes.prefix(3)) { vol in
+                            HStack(spacing: 6) {
+                                Text(vol.name)
+                                    .font(.caption2)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(palette.primaryText)
+                                    .lineLimit(1)
+                                Text(vol.kindLabel)
+                                    .font(.system(size: 9))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(palette.cardSubtle)
+                                    .foregroundColor(palette.secondaryText)
+                                    .cornerRadius(3)
+                                Spacer()
+                                Text("\(ByteFormatter.formatDiskGB(vol.freeBytes)) free / \(ByteFormatter.formatDiskGB(vol.totalBytes))")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(vol.isVeryLow ? .red : (vol.isLow ? .orange : palette.secondaryText))
+                            }
+                        }
+                        if volumes.count > 3 {
+                            HStack {
+                                Spacer()
+                                Button("+\(volumes.count - 3) more in Storage") {
+                                    onOpenTab(.diagnostics)
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var overviewNetworkCard: some View {
+        let ifaces = snap.networkInterfaces
+        let physicalIfaces = ifaces.filter { !$0.isVirtualVPN }
+        let vpnCount = ifaces.count - physicalIfaces.count
+        let netColor: Color = networkState.state.isConnected ? .green : .red
+        ClearCard(palette: palette, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: networkState.state.isConnected ? "network" : "wifi.slash")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(netColor)
+                    Text("Internet & Networks")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(palette.secondaryText)
+                    if ifaces.count > 1 {
+                        Text("\(physicalIfaces.count) net\(vpnCount > 0 ? " + \(vpnCount) VPN" : "")")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(palette.accent.opacity(0.14))
+                            .foregroundColor(palette.accent)
+                            .cornerRadius(4)
+                    }
+                    Spacer()
+                    HelpButton(topicID: "metric.network", size: 12)
+                }
+
+                Text(snap.isCalibrating ? "Calibrating" : "↓ \(ByteFormatter.formatRate(snap.netInBytesPerSec)) • ↑ \(ByteFormatter.formatRate(snap.netOutBytesPerSec))")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(palette.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                if ifaces.isEmpty {
+                    Text("\(networkState.state.statusLabel) (\(networkState.state.interfaceLabel)) • No active traffic counters")
+                        .font(.caption)
+                        .foregroundColor(palette.secondaryText)
+                } else {
+                    VStack(spacing: 4) {
+                        ForEach(ifaces.prefix(3)) { item in
+                            let label = networkState.state.interfaceTypes[item.name] ?? item.label
+                            HStack(spacing: 6) {
+                                Text(settings.showTechnicalLabels ? "\(label) (\(item.name))" : label)
+                                    .font(.caption2)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(palette.primaryText)
+                                    .lineLimit(1)
+                                if item.isVirtualVPN {
+                                    Text("VPN")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Color.purple.opacity(0.14))
+                                        .foregroundColor(.purple)
+                                        .cornerRadius(3)
+                                }
+                                Spacer()
+                                Text("↓ \(ByteFormatter.formatRate(item.inBytesPerSec))  ↑ \(ByteFormatter.formatRate(item.outBytesPerSec))")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                        }
+                        if ifaces.count > 3 {
+                            HStack {
+                                Spacer()
+                                Button("+\(ifaces.count - 3) more in Live Charts") {
+                                    onOpenTab(.charts)
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption2)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

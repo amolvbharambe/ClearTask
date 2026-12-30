@@ -2,7 +2,16 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Polish Release:** `v2.6.1 (Build 16)` *(code updated; awaiting build/test/CI)* · **Previous Verified Soak:** `v2.6.0 (Build 15)` · **Updated:** `2026-12-30`
+**Active Feature Release:** `v2.7.0 (Build 17)` *(code updated; awaiting build/test/CI)* · **Previous Live Verified:** `v2.6.1 (Build 16)` (`PID 60170`: `106,416 KB` RSS, `183M` flat `top MEM`, `2.6%–4.4%` CPU, `0` sockets) · **Updated:** `2026-12-30`
+
+## Build, Audit & Automated Checks (`v2.7.0 Build 17`)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`137 passed, 0 failed`** expected)
+- [ ] `build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] `lipo -archs` confirms `arm64` slice and `x86_64` slice independently
+- [ ] `SHA256SUMS_v2.7.0_Build17.txt` and `release_manifest_v2.7.0_Build17.json` generated
+- [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` — expected `@2x.png` Retina filename false positives)
+- [ ] GitHub Actions CI run passes green on `main` (`macos-15`)
+- [ ] Interactive `v2.7.0` checks: Live Power (`W`) on AC (`~43.9 W` / `90 W adapter` on `Mac16,7`) & unplugged on battery, separate **Disk & Drives** & **Internet & Networks** cards, multiple mounted disks (USB/SD/DMG), and multiple networks / VPN `utun*` separation
 
 ## Verified `v2.6.0 (Build 15)` Soak Baseline (`2026-12-30 00:57–01:02 IST`)
 - [x] **25-hour continuous runtime check (`PID 99755`, `/Applications/ClearTask_v2.6.0_Build15_macOS_AppleSilicon.app`):** `ELAPSED 01-01:01:34`, **`RSS 90,048 KB` (~`88 MB`, down −47% from `170,128 KB` launch)**, **`top MEM 228–232M` footprint**, **`3.9%–6.5%` live 2s CPU (`~4.8%` lifetime avg: `72:25.82` CPU time / `25h`)**, and **`0` open network sockets** (`lsof`).

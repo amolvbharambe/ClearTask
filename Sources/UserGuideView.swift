@@ -45,10 +45,10 @@ enum UserGuideBuilder {
         ---
 
         ## 4. Complete Feature Walkthrough
-        - **Overview (`Cmd + 1`):** Shows the transparent `0–100` Mac Health Score (`Calm` / `Busy` / `Heavy`), 5 weighted sub-scores, Data Confidence badge, customizable metric cards, Quick Info Strip, Live CPU Sparkline, Worst Moment pill, and Top 5 Apps.
+        - **Overview (`Cmd + 1`):** Shows the transparent `0–100` Mac Health Score (`Calm` / `Busy` / `Heavy`), 5 weighted sub-scores, Data Confidence badge, **5 customizable cards** (`Processor`, `Active Memory`, separate **`Disk & Drives`** with multiple disks, separate **`Internet & Networks`** with multiple interfaces, and **`Live Power`** in real measured Watts), Quick Info Strip, Live CPU Sparkline, Worst Moment pill, and Top 5 Apps.
         - **Apps & Tasks (`Cmd + 2`):** Searchable, filterable list (`All / Apps / Background / System`) with **Smart App Grouping** (merges browser tabs & helper processes), expandable PIDs, **Everyday vs. Technical Mode**, rolling **App Behavior Profiles**, **Quit Gently** first, red **Force Quit**, and **Protected System Process Guard**.
         - **Explain My Mac / Advisor (`Cmd + 3`):** Multi-signal Root Cause correlation (CPU, Disk I/O, Memory Pressure, Thermal State), `What's Changed?` baseline comparison, **90-second Before-and-After Verification** after quitting apps, **Worst Moments This Session**, and **Safe Restart Checklist & Frozen App Rescue**.
-        - **Live Charts (`Cmd + 4`):** Multi-range rolling graphs (`2 min / 15 min / 1 hour / 24 hours`) for CPU, Memory Pressure + Swap, Disk I/O, and Network throughput, plus local `NWPathMonitor` **Network State** card (Wi-Fi/Ethernet/Hotspot/Low Data Mode — never reads traffic contents).
+        - **Live Charts (`Cmd + 4`):** Multi-range rolling graphs (`2 min / 15 min / 1 hour / 24 hours`) for CPU, Memory Pressure + Swap, **Live Power (`W`)** (when exposed), separate **Disk Read/Write + all mounted disks**, and separate **Internet & Networks per-interface speeds** (`Wi-Fi`, `Ethernet`, `Hotspot`, plus VPN `utun*` listed separately to avoid double-counting) with `NWPathMonitor` status.
         - **Startup Items:** Read-only viewer for `LaunchAgents` and `LaunchDaemons` with plain-English explanations and a shortcut to **System Settings → General → Login Items**.
         - **Diagnostics & Reports (`Cmd + 5`):**
           - **6-Step Check:** Quick pass over CPU, Memory/Swap, Storage, Thermal, Startup, and Score.
@@ -163,10 +163,10 @@ struct UserGuideView: View {
                 }
 
                 guideCard(title: "4. Every Section & How to Use It", icon: "square.grid.2x2.fill") {
-                    guideRow("Overview (Cmd + 1)", "0–100 Health Score, sub-scores, Data Confidence, customizable cards, mini CPU chart, Worst Moment pill, and Top 5 Apps.", tab: .overview)
+                    guideRow("Overview (Cmd + 1)", "0–100 Health Score, sub-scores, 5 customizable cards (CPU, Memory, separate Disk & Drives, separate Internet & Networks, Live Power W), mini chart, and Top 5 Apps.", tab: .overview)
                     guideRow("Apps & Tasks (Cmd + 2)", "Search, filter, Smart App Grouping, Everyday vs. Technical Mode, Behavior Profiles, Quit Gently, red Force Quit, and Protected Guard.", tab: .apps)
                     guideRow("Explain My Mac (Cmd + 3)", "Multi-signal Root Cause correlation, What's Changed baseline, 90s Before-and-After Verification, Worst Moments, and Safe Restart Checklist.", tab: .advisor)
-                    guideRow("Live Charts (Cmd + 4)", "2m / 15m / 1h / 24h rolling graphs for CPU, Memory Pressure + Swap, Disk I/O, Network throughput, and local NWPathMonitor state.", tab: .charts)
+                    guideRow("Live Charts (Cmd + 4)", "2m / 15m / 1h / 24h rolling graphs for CPU, Memory + Swap, Live Power (W), Disk I/O + all mounted disks, and Internet per-interface speeds (excl. VPN double-count).", tab: .charts)
                     guideRow("Startup Items", "Read-only LaunchAgents & LaunchDaemons list with plain-English explanations and link to System Settings → Login Items.", tab: .startup)
                     guideRow("Diagnostics (Cmd + 5)", "6-Step Check, Battery & Sleep Drain Tracker, read-only Storage Drill-Down (Largest Files, Old Downloads, SHA-256 Duplicates), Report Export (HTML/TXT/JSON), and Compare.", tab: .diagnostics)
                     guideRow("Alerts & Reminders", "High-Usage Alerts with thresholds/cooldown, Quiet Hours picker, Daily Check-In local notification picker, and test notification button.", tab: .alerts)

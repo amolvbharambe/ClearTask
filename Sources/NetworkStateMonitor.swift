@@ -7,6 +7,8 @@ struct NetworkStateSnapshot: Equatable {
     var isConnected: Bool = true
     var isExpensive: Bool = false // Hotspot / metered
     var isConstrained: Bool = false // Low Data Mode
+    var interfaceTypes: [String: String] = [:] // e.g. ["en0": "Wi-Fi", "en7": "Ethernet"]
+    var availableLabels: [String] = []
     var plainExplanation: String = "Checking local network path status (no traffic is read or sent)."
 }
 
@@ -57,6 +59,24 @@ final class NetworkStateMonitor: ObservableObject {
             iface = "None"
         }
 
+        var typeMap: [String: String] = [:]
+        var labels: [String] = []
+        for ifaceObj in path.availableInterfaces {
+            let label: String
+            switch ifaceObj.type {
+            case .wifi: label = "Wi-Fi"
+            case .wiredEthernet: label = "Ethernet"
+            case .cellular: label = "Cellular / Hotspot"
+            case .loopback: continue
+            case .other: label = ifaceObj.name.hasPrefix("utun") ? "VPN / Tunnel" : "Other"
+            @unknown default: label = "Other"
+            }
+            typeMap[ifaceObj.name] = label
+            if !labels.contains(label) {
+                labels.append(label)
+            }
+        }
+
         let note: String
         if !connected {
             note = "No active network path — cloud sync and updates wait until connected."
@@ -64,6 +84,8 @@ final class NetworkStateMonitor: ObservableObject {
             note = "Low Data Mode is ON — macOS slows background downloads and backups."
         } else if path.isExpensive {
             note = "Connected via a metered/hotspot link — large syncs may use extra mobile data."
+        } else if labels.count > 1 {
+            note = "Multiple active connections detected (\(labels.joined(separator: ", "))). ClearTask reads path status only — never traffic contents."
         } else {
             note = "Normal \(iface) connection. ClearTask reads only path status — never traffic contents."
         }
@@ -74,6 +96,8 @@ final class NetworkStateMonitor: ObservableObject {
             isConnected: connected,
             isExpensive: path.isExpensive,
             isConstrained: path.isConstrained,
+            interfaceTypes: typeMap,
+            availableLabels: labels,
             plainExplanation: note
         )
     }

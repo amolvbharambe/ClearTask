@@ -76,6 +76,7 @@ final class SystemMonitor: ObservableObject {
     @Published var worstMoments: [StressMoment] = []
     @Published var sleepEvents: [SleepDrainEvent] = []
     @Published var externalDrives: [ExternalDriveInfo] = []
+    @Published var mountedVolumes: [ExternalDriveInfo] = []
     @Published var savedTrendBytes: UInt64 = 0
     @Published var actionAuditLog: [ActionAuditEntry] = []
 
@@ -102,6 +103,8 @@ final class SystemMonitor: ObservableObject {
     private var staticMetaCache: [Int32: CachedProcessMeta] = [:]
     private var lastDiskSpaceRead: (mono: TimeInterval, free: UInt64, total: UInt64)?
     private var lastBatteryRead: (mono: TimeInterval, hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool)?
+    private var lastLivePowerRead: (mono: TimeInterval, power: LivePowerReading)?
+    private var lastVolumesScanMono: TimeInterval = -100
     private var prevNetByInterface: [String: NetworkCounters] = [:]
     private var prevNetTimestamp: TimeInterval?
     private let historyBuffer = MultiRangeHistoryBuffer()
@@ -235,9 +238,11 @@ final class SystemMonitor: ObservableObject {
 
     func refreshExternalDrives() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let drives = ExternalDriveMonitor.scanMountedExternalDrives()
+            let all = ExternalDriveMonitor.scanAllMountedVolumes()
+            let ext = all.filter { !$0.isInternal || $0.isRemovable }
             DispatchQueue.main.async {
-                self?.externalDrives = drives
+                self?.mountedVolumes = all
+                self?.externalDrives = ext
             }
         }
     }
@@ -461,11 +466,31 @@ final class SystemMonitor: ObservableObject {
             snap.isCharging = power.isCharging
             snap.isOnACPower = power.isOnAC
 
-            // 5. Network I/O (per-interface safeguard against Wi-Fi/Ethernet switching & wraps)
+            // 4b. Live Hardware Power (W) via AppleSmartBattery (zero sudo)
+            let powerCacheTTL: TimeInterval = power.isOnAC ? 4.0 : 2.0
+            let livePower: LivePowerReading
+            if useEco, !forceFreshSensors, let cached = self.lastLivePowerRead, (nowMono - cached.mono) < powerCacheTTL {
+                livePower = cached.power
+            } else {
+                let freshPower = BatteryReader.readLivePower()
+                self.lastLivePowerRead = (nowMono, freshPower)
+                livePower = freshPower
+            }
+            snap.livePower = livePower
+
+            // 4c. Refresh mounted disks list periodically (every 15s in Eco, or on manual Refresh)
+            var refreshedVolumes: [ExternalDriveInfo]? = nil
+            if forceFreshSensors || (nowMono - self.lastVolumesScanMono) >= 15.0 {
+                self.lastVolumesScanMono = nowMono
+                refreshedVolumes = ExternalDriveMonitor.scanAllMountedVolumes()
+            }
+
+            // 5. Network I/O (per-interface safeguard against Wi-Fi/Ethernet switching & VPN double-counting)
             let net = self.readNetworkThroughput(nowMono: nowMono)
             snap.netInBytesPerSec = net.inRate
             snap.netOutBytesPerSec = net.outRate
             snap.activeNetworkInterfaces = net.interfaces
+            snap.networkInterfaces = net.interfaceStats
             snap.networkSkippedResets = net.skippedResets
 
             // 6. Processes + per-process Disk I/O, Energy & PID-reuse safeguard
@@ -498,7 +523,8 @@ final class SystemMonitor: ObservableObject {
                     diskReadKBps: snap.diskReadBytesPerSec / 1024.0,
                     diskWriteKBps: snap.diskWriteBytesPerSec / 1024.0,
                     netInKBps: snap.netInBytesPerSec / 1024.0,
-                    netOutKBps: snap.netOutBytesPerSec / 1024.0
+                    netOutKBps: snap.netOutBytesPerSec / 1024.0,
+                    systemPowerWatts: snap.livePower.primaryWatts
                 )
                 self.historyBuffer.append(point)
                 maybeSample = HistorySample(
@@ -511,7 +537,8 @@ final class SystemMonitor: ObservableObject {
                     diskReadKBps: point.diskReadKBps,
                     diskWriteKBps: point.diskWriteKBps,
                     netInKBps: point.netInKBps,
-                    netOutKBps: point.netOutKBps
+                    netOutKBps: point.netOutKBps,
+                    systemPowerWatts: point.systemPowerWatts
                 )
 
                 // Update rolling per-app behavior profiles
@@ -677,6 +704,10 @@ final class SystemMonitor: ObservableObject {
                 if let bytes = updatedSavedBytes {
                     self.savedTrendBytes = bytes
                 }
+                if let vols = refreshedVolumes {
+                    self.mountedVolumes = vols
+                    self.externalDrives = vols.filter { !$0.isInternal || $0.isRemovable }
+                }
 
                 if let sample = maybeSample {
                     self.history.append(sample)
@@ -800,15 +831,16 @@ final class SystemMonitor: ObservableObject {
 
     private func readNetworkThroughput(
         nowMono: TimeInterval
-    ) -> (inRate: Double, outRate: Double, interfaces: [String], skippedResets: Int) {
+    ) -> (inRate: Double, outRate: Double, interfaces: [String], interfaceStats: [NetworkInterfaceStats], skippedResets: Int) {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
-            return (0, 0, [], 0)
+            return (0, 0, [], [], 0)
         }
         defer { freeifaddrs(first) }
 
         var physicalMap: [String: NetworkCounters] = [:]
         var fallbackMap: [String: NetworkCounters] = [:]
+        var vpnMap: [String: NetworkCounters] = [:]
 
         // Track counters per interface name to survive Wi-Fi <-> Ethernet / VPN switching cleanly
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
@@ -827,22 +859,32 @@ final class SystemMonitor: ObservableObject {
                 let data = dataRaw.assumingMemoryBound(to: if_data.self).pointee
                 let counters = NetworkCounters(inBytes: UInt64(data.ifi_ibytes), outBytes: UInt64(data.ifi_obytes))
 
-                if name.hasPrefix("en") || name.hasPrefix("pdp_ip") {
-                    physicalMap[name] = counters
+                if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") {
+                    if counters.inBytes > 0 || counters.outBytes > 0 {
+                        vpnMap[name] = counters
+                    }
+                } else if name.hasPrefix("en") || name.hasPrefix("pdp_ip") {
+                    if counters.inBytes > 0 || counters.outBytes > 0 || name == "en0" {
+                        physicalMap[name] = counters
+                    }
                 } else if !name.hasPrefix("awdl") && !name.hasPrefix("llw") &&
                             !name.hasPrefix("bridge") && !name.hasPrefix("gif") &&
                             !name.hasPrefix("stf") && !name.hasPrefix("anpi") {
-                    fallbackMap[name] = counters
+                    if counters.inBytes > 0 || counters.outBytes > 0 {
+                        fallbackMap[name] = counters
+                    }
                 }
             }
             cursor = ifa.ifa_next
         }
 
-        let currentMap = physicalMap.isEmpty ? fallbackMap : physicalMap
-        let sortedNames = currentMap.keys.sorted()
+        var currentMap = physicalMap.isEmpty ? fallbackMap : physicalMap
+        for (k, v) in vpnMap {
+            currentMap[k] = v
+        }
 
         let dt = prevNetTimestamp.map { nowMono - $0 } ?? 0
-        let delta = TelemetryMath.computeNetworkDelta(
+        let computed = TelemetryMath.computeNetworkInterfaceDeltas(
             previous: prevNetByInterface,
             current: currentMap,
             dt: dt
@@ -851,7 +893,14 @@ final class SystemMonitor: ObservableObject {
         prevNetByInterface = currentMap
         prevNetTimestamp = nowMono
 
-        return (delta.inBytesPerSec, delta.outBytesPerSec, sortedNames, delta.skippedResetCount)
+        let physicalNames = computed.interfaces.filter { !$0.isVirtualVPN }.map { $0.name }.sorted()
+        return (
+            computed.total.inBytesPerSec,
+            computed.total.outBytesPerSec,
+            physicalNames,
+            computed.interfaces,
+            computed.total.skippedResetCount
+        )
     }
 
     private func readProcesses(
