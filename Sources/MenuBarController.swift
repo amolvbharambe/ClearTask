@@ -223,6 +223,47 @@ struct MenuBarPopoverView: View {
                 )
             }
 
+            let powerMode = settings.livePowerSourceMode
+            if let watts = monitor.snapshot.livePower.displayPrimaryWatts(mode: powerMode) {
+                let pwr = monitor.snapshot.livePower
+                let showingSMC = pwr.isShowingLiveSMC(mode: powerMode)
+                let showingChip = pwr.isShowingLiveChip(mode: powerMode)
+                let showingGPUOnly = pwr.isShowingLiveGPUOnly(mode: powerMode)
+                let ageShort = TelemetryMath.powerAgeShort(lastUpdatedAt: pwr.lastUpdatedAt, now: monitor.snapshot.timestamp)
+                let subText: String = {
+                    if showingSMC {
+                        let dcPart = pwr.smcPower?.dcInWatts.map { String(format: " • DC-In %.1fW", $0) } ?? ""
+                        let gpuPart = showingGPUOnly ? (pwr.chipPower.map { String(format: " • GPU %.2fW", $0.gpuWatts) } ?? "") : ""
+                        return "SMC PSTR 1s\(dcPart)\(gpuPart)"
+                    }
+                    if showingChip, let chip = pwr.chipPower {
+                        return String(format: "CPU %.1f • GPU %.1f • ANE %.1f", chip.cpuWatts, chip.gpuWatts, chip.aneWatts)
+                    }
+                    let base = pwr.adapterRatedWatts.flatMap { pwr.isExternalConnected ? "\($0)W AC" : nil } ?? pwr.sourceLabel
+                    let gpuPart = showingGPUOnly ? (pwr.chipPower.map { String(format: " • GPU %.2fW", $0.gpuWatts) } ?? "") : ""
+                    let agePart = ageShort.isEmpty ? "" : " • \(ageShort)"
+                    return base + gpuPart + agePart
+                }()
+                HStack(spacing: 6) {
+                    Image(systemName: showingChip ? "cpu.fill" : (pwr.isExternalConnected ? "powerplug.fill" : "bolt.fill"))
+                        .font(.caption2)
+                        .foregroundColor(showingChip ? palette.accent : (pwr.isExternalConnected ? .green : .orange))
+                    Text(String(format: "%@: %.1f W", showingChip ? "Live Chip" : "Live Power", watts))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundColor(palette.primaryText)
+                    Text(subText)
+                        .font(.caption2)
+                        .foregroundColor(palette.secondaryText)
+                        .lineLimit(1)
+                    Spacer()
+                    HelpButton(topicID: "diag.live_power", size: 11)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(palette.cardSubtle)
+                .cornerRadius(7)
+            }
+
             Divider()
 
             VStack(alignment: .leading, spacing: 6) {

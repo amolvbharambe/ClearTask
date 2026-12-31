@@ -390,6 +390,9 @@ final class AppSettings: ObservableObject {
     @Published var ecoModeEnabled: Bool {
         didSet { defaults.set(ecoModeEnabled, forKey: Keys.ecoModeEnabled) }
     }
+    @Published var livePowerSourceMode: LivePowerSourceMode {
+        didSet { defaults.set(livePowerSourceMode.rawValue, forKey: Keys.livePowerSourceMode) }
+    }
     @Published var autoSlowWhenHiddenOrLowBattery: Bool {
         didSet { defaults.set(autoSlowWhenHiddenOrLowBattery, forKey: Keys.autoSlowWhenHiddenOrLowBattery) }
     }
@@ -479,6 +482,7 @@ final class AppSettings: ObservableObject {
         static let useCustomPalette = "ct.useCustomPalette"
         static let customPalette = "ct.customPalette"
         static let ecoModeEnabled = "ct.ecoModeEnabled"
+        static let livePowerSourceMode = "ct.livePowerSourceMode"
         static let autoSlowWhenHiddenOrLowBattery = "ct.autoSlowWhenHiddenOrLowBattery"
         static let startMenuBarOnly = "ct.startMenuBarOnly"
         static let savedPalettes = "ct.savedPalettes"
@@ -515,6 +519,8 @@ final class AppSettings: ObservableObject {
         self.useCustomPalette = defaults.object(forKey: Keys.useCustomPalette) as? Bool ?? false
         self.customPalette = CustomPaletteConfig.decode(from: defaults.data(forKey: Keys.customPalette))
         self.ecoModeEnabled = defaults.object(forKey: Keys.ecoModeEnabled) as? Bool ?? true
+        let rawPowerMode = defaults.string(forKey: Keys.livePowerSourceMode) ?? LivePowerSourceMode.defaultForCurrentArch.rawValue
+        self.livePowerSourceMode = LivePowerSourceMode(rawValue: rawPowerMode) ?? LivePowerSourceMode.defaultForCurrentArch
         self.autoSlowWhenHiddenOrLowBattery = defaults.object(forKey: Keys.autoSlowWhenHiddenOrLowBattery) as? Bool ?? true
         self.startMenuBarOnly = defaults.object(forKey: Keys.startMenuBarOnly) as? Bool ?? false
         self.savedPalettes = ThemeMath.decodePresets(from: defaults.data(forKey: Keys.savedPalettes))
@@ -563,6 +569,7 @@ final class AppSettings: ObservableObject {
         useCustomPalette = false
         customPalette = .empty
         ecoModeEnabled = true
+        livePowerSourceMode = LivePowerSourceMode.defaultForCurrentArch
         autoSlowWhenHiddenOrLowBattery = true
         startMenuBarOnly = false
         showMenuBarMonitor = true

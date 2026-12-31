@@ -38,8 +38,65 @@ struct DiagnosticReportModel {
     let unreadableProcessCount: Int
     let selfOverheadText: String
     let batterySummary: String
+    let livePowerSummary: String
+    let mountedDisksSummary: String
+    let networkInterfacesSummary: String
     let steps: [DiagnosticCheckStep]
     let topApps: [DiagnosticAppLine]
+
+    init(
+        generatedAt: Date,
+        appVersion: String,
+        buildNumber: Int,
+        architecture: String,
+        macOSVersion: String,
+        hardwareModel: String,
+        healthScore: Int,
+        verdictLabel: String,
+        cpuPercent: Double,
+        memoryUsedPercent: Double,
+        memoryPressureLabel: String,
+        swapText: String,
+        diskFreeGB: Double,
+        diskTotalGB: Double,
+        thermalLabel: String,
+        uptimeText: String,
+        startupItemCount: Int,
+        unreadableProcessCount: Int,
+        selfOverheadText: String,
+        batterySummary: String,
+        livePowerSummary: String = "",
+        mountedDisksSummary: String = "",
+        networkInterfacesSummary: String = "",
+        steps: [DiagnosticCheckStep],
+        topApps: [DiagnosticAppLine]
+    ) {
+        self.generatedAt = generatedAt
+        self.appVersion = appVersion
+        self.buildNumber = buildNumber
+        self.architecture = architecture
+        self.macOSVersion = macOSVersion
+        self.hardwareModel = hardwareModel
+        self.healthScore = healthScore
+        self.verdictLabel = verdictLabel
+        self.cpuPercent = cpuPercent
+        self.memoryUsedPercent = memoryUsedPercent
+        self.memoryPressureLabel = memoryPressureLabel
+        self.swapText = swapText
+        self.diskFreeGB = diskFreeGB
+        self.diskTotalGB = diskTotalGB
+        self.thermalLabel = thermalLabel
+        self.uptimeText = uptimeText
+        self.startupItemCount = startupItemCount
+        self.unreadableProcessCount = unreadableProcessCount
+        self.selfOverheadText = selfOverheadText
+        self.batterySummary = batterySummary
+        self.livePowerSummary = livePowerSummary
+        self.mountedDisksSummary = mountedDisksSummary
+        self.networkInterfacesSummary = networkInterfacesSummary
+        self.steps = steps
+        self.topApps = topApps
+    }
 }
 
 enum ReportExportFormat: String, CaseIterable, Identifiable {
@@ -183,6 +240,15 @@ enum DiagnosticsEngine {
         lines.append("Free Storage:    \(String(format: "%.1f GB free / %.1f GB total", model.diskFreeGB, model.diskTotalGB))")
         lines.append("Thermal State:   \(model.thermalLabel)")
         lines.append("Battery Summary: \(model.batterySummary)")
+        if !model.livePowerSummary.isEmpty {
+            lines.append("Live Power:      \(model.livePowerSummary)")
+        }
+        if !model.mountedDisksSummary.isEmpty {
+            lines.append("Mounted Disks:   \(model.mountedDisksSummary)")
+        }
+        if !model.networkInterfacesSummary.isEmpty {
+            lines.append("Networks:        \(model.networkInterfacesSummary)")
+        }
         lines.append("Self-Overhead:   \(model.selfOverheadText)")
         lines.append("Restricted Procs:\(model.unreadableProcessCount > 0 ? " \(model.unreadableProcessCount) root/SIP processes limited by macOS" : " 0")")
         lines.append("")
@@ -226,6 +292,9 @@ enum DiagnosticsEngine {
                 "hardwareModel": model.hardwareModel,
                 "uptime": model.uptimeText,
                 "battery": model.batterySummary,
+                "livePower": model.livePowerSummary,
+                "mountedDisks": model.mountedDisksSummary,
+                "networkInterfaces": model.networkInterfacesSummary,
                 "startupItemCount": model.startupItemCount,
                 "restrictedProcessCount": model.unreadableProcessCount
             ],
@@ -339,7 +408,7 @@ enum DiagnosticsEngine {
             <p style="margin:8px 0 0 0;font-size:13px;">
               \(esc(model.macOSVersion)) • \(esc(model.hardwareModel)) • Uptime: \(esc(model.uptimeText))<br>
               CPU: \(String(format: "%.1f%%", model.cpuPercent)) • Memory: \(String(format: "%.0f%%", model.memoryUsedPercent)) (\(esc(model.memoryPressureLabel)), Swap \(esc(model.swapText))) • Storage Free: \(String(format: "%.1f GB / %.1f GB", model.diskFreeGB, model.diskTotalGB))<br>
-              Thermal State: \(esc(model.thermalLabel)) • Battery: \(esc(model.batterySummary)) • Self-Overhead: \(esc(model.selfOverheadText))
+              Thermal State: \(esc(model.thermalLabel)) • Battery: \(esc(model.batterySummary)) • Self-Overhead: \(esc(model.selfOverheadText))\(model.livePowerSummary.isEmpty ? "" : "<br>Live Power: \(esc(model.livePowerSummary))")\(model.mountedDisksSummary.isEmpty ? "" : "<br>Mounted Disks: \(esc(model.mountedDisksSummary))")\(model.networkInterfacesSummary.isEmpty ? "" : "<br>Networks: \(esc(model.networkInterfacesSummary))")
             </p>
           </div>
           <div class="card">

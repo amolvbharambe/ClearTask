@@ -30,14 +30,6 @@ final class AppRuntime {
     let menuBarController = MenuBarController()
 }
 
-struct PendingQuitRequest: Identifiable {
-    let id = UUID()
-    let pid: Int32
-    let displayName: String
-    let isProtected: Bool
-    let isForce: Bool
-}
-
 enum ActiveMainAlert: Identifiable {
     case quit(TerminationTarget)
     case feedback(title: String, message: String)

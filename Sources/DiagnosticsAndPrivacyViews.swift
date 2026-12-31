@@ -27,6 +27,7 @@ struct DiagnosticsHubView: View {
     @State private var exportFormat: ReportExportFormat = .html
     @State private var redactPrivacy = true
     @State private var exportStatusMessage: String = ""
+    @State private var exportStatusIsError = false
     @State private var reportA: ParsedReportSummary? = nil
     @State private var reportB: ParsedReportSummary? = nil
     @State private var reportAName: String = "No file chosen"
@@ -149,6 +150,7 @@ struct DiagnosticsHubView: View {
                         palette: palette
                     )
                     Button("Refresh Battery Info") {
+                        monitor.refreshNow(forceFreshSensors: true)
                         batteryDetails = BatteryReader.readDetails()
                     }
                     .buttonStyle(.bordered)
@@ -182,17 +184,79 @@ struct DiagnosticsHubView: View {
 
         ClearCard(palette: palette) {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeaderRow(
-                    "Live Power Consumption (Measured)",
-                    subtitle: "Read directly from AppleSmartBattery & PowerTelemetryData (zero sudo). Per-app watts are not exposed to standard non-admin apps.",
-                    helpKey: "diag.live_power",
-                    palette: palette
-                )
-                let pwr = monitor.snapshot.livePower.isAvailable ? monitor.snapshot.livePower : batteryDetails.livePower
+                HStack(spacing: 10) {
+                    SectionHeaderRow(
+                        "Live Power Consumption (Measured)",
+                        subtitle: "Live SMC reads AppleSMC PSTR/PDTR (real whole-Mac watts every 1s, zero sudo). Chip uses IOReport; Standard uses AppleSmartBattery (~60s AC).",
+                        helpKey: "diag.live_power",
+                        palette: palette
+                    )
+                    Picker("", selection: $settings.livePowerSourceMode) {
+                        ForEach(LivePowerSourceMode.allCases) { mode in
+                            Text(mode.shortLabel).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 215)
+                    .onChange(of: settings.livePowerSourceMode) { _ in
+                        monitor.resetChipPowerBaseline()
+                        monitor.refreshNow(forceFreshSensors: true)
+                    }
+                }
+                let pwr = (monitor.snapshot.livePower.isAvailable || monitor.snapshot.livePower.chipPower != nil || monitor.snapshot.livePower.smcPower != nil) ? monitor.snapshot.livePower : batteryDetails.livePower
+                if settings.livePowerSourceMode != .standard, let smc = pwr.smcPower, smc.isAvailable {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        batteryMiniTile(
+                            "System Power (Live PSTR)",
+                            smc.systemTotalWatts.map { String(format: "%.2f W", $0) } ?? "—",
+                            "AppleSMC • updates every 1s"
+                        )
+                        batteryMiniTile(
+                            "DC-In Power (Live PDTR)",
+                            smc.dcInWatts.map { String(format: "%.2f W", $0) } ?? "—",
+                            pwr.isExternalConnected ? "AppleSMC adapter input • live 1s" : "Unplugged / battery"
+                        )
+                    }
+                }
+                if settings.livePowerSourceMode == .liveChip {
+                    if let chip = pwr.chipPower {
+                        if chip.isCPURestricted {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                batteryMiniTile("CPU Power", "Restricted", "Blocked by macOS (0 mJ)")
+                                batteryMiniTile("GPU Power (Live)", chip.isGPUOnlyRestricted ? String(format: "%.2f W", chip.gpuWatts) : "—", chip.isGPUOnlyRestricted ? "IOReport nJ (live)" : "0 / restricted")
+                                batteryMiniTile("ANE Power", "Restricted", "Blocked by macOS (0 mJ)")
+                            }
+                            Text("On M4 / newer macOS, Apple returns 0 for unprivileged CPU, ANE, and DRAM IOReport channels (no sudo). Showing real whole-Mac System Load below alongside live GPU watts.")
+                                .font(.caption2)
+                                .foregroundColor(palette.secondaryText)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                batteryMiniTile("CPU Power (Live)", String(format: "%.2f W", chip.cpuWatts), "IOReport Energy Model")
+                                batteryMiniTile("GPU Power (Live)", String(format: "%.2f W", chip.gpuWatts), "IOReport Energy Model")
+                                batteryMiniTile("ANE Power (Live)", String(format: "%.2f W", chip.aneWatts), String(format: "SoC Total: %.2f W", chip.totalSoCWatts))
+                            }
+                            if let dram = chip.dramWatts {
+                                Text(String(format: "Memory Rail (DRAM): %.2f W • Updated every %.1fs (excludes screen, SSD, Wi-Fi & charger losses).", dram, chip.sampleIntervalSeconds))
+                                    .font(.caption2)
+                                    .foregroundColor(palette.secondaryText)
+                            } else {
+                                Text(String(format: "Updated every %.1fs via dynamic IOReport (chip compute only — excludes screen, SSD, Wi-Fi & charger losses).", chip.sampleIntervalSeconds))
+                                    .font(.caption2)
+                                    .foregroundColor(palette.secondaryText)
+                            }
+                        }
+                    } else if !pwr.chipPowerStatusNote.isEmpty {
+                        Text(pwr.chipPowerStatusNote)
+                            .font(.caption)
+                            .foregroundColor(palette.secondaryText)
+                    }
+                }
                 if !pwr.isAvailable {
-                    Text("Live wattage telemetry is not exposed by macOS on this Mac configuration.")
-                        .font(.callout)
-                        .foregroundColor(palette.secondaryText)
+                    if pwr.chipPower == nil {
+                        Text("Live wattage telemetry is not exposed by macOS on this Mac configuration.")
+                            .font(.callout)
+                            .foregroundColor(palette.secondaryText)
+                    }
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         batteryMiniTile(
@@ -219,6 +283,12 @@ struct DiagnosticsHubView: View {
                         }
                         if let ma = pwr.amperageMilliAmps {
                             Text("Battery Current: \(ma) mA")
+                                .font(.caption)
+                                .foregroundColor(palette.secondaryText)
+                        }
+                        if let updated = pwr.lastUpdatedAt {
+                            let fresh = TelemetryMath.powerFreshnessLabel(lastUpdatedAt: updated, now: monitor.snapshot.timestamp, isOnACPower: pwr.isExternalConnected)
+                            Text("Last tick: \(updated.formatted(date: .omitted, time: .standard)) (\(fresh))")
                                 .font(.caption)
                                 .foregroundColor(palette.secondaryText)
                         }
@@ -742,7 +812,7 @@ struct DiagnosticsHubView: View {
                 if !exportStatusMessage.isEmpty {
                     Text(exportStatusMessage)
                         .font(.caption)
-                        .foregroundColor(.green)
+                        .foregroundColor(exportStatusIsError ? .red : .green)
                 }
             }
         }
@@ -838,6 +908,40 @@ struct DiagnosticsHubView: View {
             let cycles = batteryDetails.cycleCount.map { ", \($0) cycles" } ?? ""
             batterySummary = "\(batteryDetails.chargePercent)% (\(batteryDetails.isCharging ? "Charging" : (batteryDetails.isOnACPower ? "AC" : "Battery"))), \(batteryDetails.healthLabel)\(cycles)"
         }
+        let livePowerSummary: String = {
+            let pwr = snap.livePower
+            var parts: [String] = []
+            if settings.livePowerSourceMode != .standard, let smc = pwr.smcPower {
+                if let total = smc.systemTotalWatts {
+                    parts.append(String(format: "SMC PSTR %.2f W (live 1s)", total))
+                }
+                if let dc = smc.dcInWatts {
+                    parts.append(String(format: "DC-In %.2f W", dc))
+                }
+            }
+            if let chip = pwr.chipPower, settings.livePowerSourceMode == .liveChip {
+                if chip.isGPUOnlyRestricted {
+                    parts.append(String(format: "Live GPU %.2f W (CPU/ANE restricted by macOS)", chip.gpuWatts))
+                } else if !chip.isCPURestricted {
+                    parts.append(String(format: "Chip %.1f W (CPU %.1f / GPU %.1f / ANE %.1f)", chip.totalSoCWatts, chip.cpuWatts, chip.gpuWatts, chip.aneWatts))
+                }
+            }
+            if let load = pwr.systemLoadWatts, load > 0 {
+                parts.append(String(format: "%.1f W (%@)", load, pwr.sourceLabel))
+            } else if let bw = pwr.batteryWatts {
+                parts.append(String(format: "%+.1f W battery flow", bw))
+            }
+            if let rated = pwr.adapterRatedWatts, pwr.isExternalConnected {
+                parts.append("\(rated) W adapter")
+            }
+            return parts.joined(separator: " • ")
+        }()
+        let mountedDisksSummary = monitor.mountedVolumes
+            .map { "\($0.name) (\($0.kindLabel)): \(ByteFormatter.formatDiskGB($0.freeBytes)) free / \(ByteFormatter.formatDiskGB($0.totalBytes))" }
+            .joined(separator: " | ")
+        let networkInterfacesSummary = snap.networkInterfaces
+            .map { "\($0.label) (\($0.name)\($0.isVirtualVPN ? ", VPN" : "")): ↓ \(ByteFormatter.formatRate($0.inBytesPerSec)) ↑ \(ByteFormatter.formatRate($0.outBytesPerSec))" }
+            .joined(separator: " | ")
         return DiagnosticReportModel(
             generatedAt: Date(),
             appVersion: AppInfo.version,
@@ -864,6 +968,9 @@ struct DiagnosticsHubView: View {
                 snap.sampleDurationMs
             ),
             batterySummary: batterySummary,
+            livePowerSummary: livePowerSummary,
+            mountedDisksSummary: mountedDisksSummary,
+            networkInterfacesSummary: networkInterfacesSummary,
             steps: currentSteps,
             topApps: topLines
         )
@@ -894,8 +1001,10 @@ struct DiagnosticsHubView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try content.write(to: url, atomically: true, encoding: .utf8)
+                exportStatusIsError = false
                 exportStatusMessage = "Saved report locally to \(url.lastPathComponent)"
             } catch {
+                exportStatusIsError = true
                 exportStatusMessage = "Could not save report: \(error.localizedDescription)"
             }
         }
@@ -951,6 +1060,7 @@ struct PrivacyTrustView: View {
                         bullet("App names, PIDs, memory, disk I/O, and wakeup counts via libproc (standard-user scope only).")
                         bullet("Physical network interface byte totals via getifaddrs (en0/en1 speed only — never packet contents).")
                         bullet("Battery charge, cycle count, capacity, and live PowerTelemetryData watts (when exposed) via AppleSmartBattery IOKit (zero sudo).")
+                        bullet("Optional Live System Power (AppleSMC PSTR/PDTR every 1s on Apple Silicon) and optional Live Chip Power (IOReport Energy Model) — both read-only, zero sudo, switchable to Standard AppleSmartBattery-only mode anytime in Settings, Live Charts, or Diagnostics → Battery.")
                         bullet("Mounted internal & external volume free/total capacity (read-only) and NWPathMonitor interface types (zero packet reading).")
                         bullet("Startup .plist metadata in LaunchAgents & LaunchDaemons (read-only).")
                         bullet("Home folder sizes & streaming SHA-256 duplicate hashes ONLY when you press Scan My Storage (read-only; Downloads/Desktop/Movies/Documents, capped at 60 hashed files).")

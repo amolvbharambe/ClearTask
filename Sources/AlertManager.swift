@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import UserNotifications
 
@@ -10,6 +11,7 @@ final class AlertManager: ObservableObject {
     private var consecutiveHighTicks: Int = 0
     private var lastAlertDate: Date = .distantPast
     private let dailyReminderIdentifier = "com.amolvbharambe.cleartask.dailyReminder"
+    private var activeObserver: NSObjectProtocol?
 
     private var canUseUserNotifications: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -17,6 +19,19 @@ final class AlertManager: ObservableObject {
 
     init() {
         refreshAuthorizationStatus()
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshAuthorizationStatus()
+        }
+    }
+
+    deinit {
+        if let observer = activeObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     func refreshAuthorizationStatus() {

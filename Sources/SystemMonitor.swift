@@ -104,6 +104,8 @@ final class SystemMonitor: ObservableObject {
     private var lastDiskSpaceRead: (mono: TimeInterval, free: UInt64, total: UInt64)?
     private var lastBatteryRead: (mono: TimeInterval, hasBattery: Bool, percent: Int, isCharging: Bool, isOnAC: Bool)?
     private var lastLivePowerRead: (mono: TimeInterval, power: LivePowerReading)?
+    private var chipPowerReader: IOReportPowerReader?
+    private var smcPowerReader: SMCPowerReader?
     private var lastVolumesScanMono: TimeInterval = -100
     private var prevNetByInterface: [String: NetworkCounters] = [:]
     private var prevNetTimestamp: TimeInterval?
@@ -165,7 +167,9 @@ final class SystemMonitor: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self = self, let start = self.sleepStartState else { return }
+            guard let self = self else { return }
+            self.resetChipPowerBaseline()
+            guard let start = self.sleepStartState else { return }
             self.sleepStartState = nil
             let power = Self.readBatteryStatus()
             if let event = InsightsEngine.evaluateSleepDrain(
@@ -387,17 +391,25 @@ final class SystemMonitor: ObservableObject {
         }
     }
 
+    func resetChipPowerBaseline() {
+        sampleQueue.async { [weak self] in
+            self?.chipPowerReader?.resetBaseline()
+        }
+    }
+
     func refreshNow(forceFreshSensors: Bool = false) {
         guard !isSampling else { return }
         isSampling = true
 
         // Snapshot NSRunningApplication via event-driven cache in Eco mode (avoids ~160ms/3s main-thread LaunchServices IPC)
         let useEco = settings?.ecoModeEnabled ?? true
+        let powerMode = settings?.livePowerSourceMode ?? LivePowerSourceMode.defaultForCurrentArch
         if !useEco || forceFreshSensors || !hasPrimedRunningApps {
             rebuildRunningAppCache()
         }
         let runningMap = runningAppCache
         let thermalState = ProcessInfo.processInfo.thermalState
+        let currentExternalDrives = externalDrives
 
         sampleQueue.async { [weak self] in
             guard let self = self else { return }
@@ -466,9 +478,9 @@ final class SystemMonitor: ObservableObject {
             snap.isCharging = power.isCharging
             snap.isOnACPower = power.isOnAC
 
-            // 4b. Live Hardware Power (W) via AppleSmartBattery (zero sudo)
-            let powerCacheTTL: TimeInterval = power.isOnAC ? 4.0 : 2.0
-            let livePower: LivePowerReading
+            // 4b. Live Hardware Power (W) via AppleSmartBattery (zero sudo; <0.3ms read so avoid extra 4s lag on top of macOS's ~60s SMC cadence)
+            let powerCacheTTL: TimeInterval = 0.8
+            var livePower: LivePowerReading
             if useEco, !forceFreshSensors, let cached = self.lastLivePowerRead, (nowMono - cached.mono) < powerCacheTTL {
                 livePower = cached.power
             } else {
@@ -476,7 +488,32 @@ final class SystemMonitor: ObservableObject {
                 self.lastLivePowerRead = (nowMono, freshPower)
                 livePower = freshPower
             }
+            // 4b-ii. Live 1s AppleSMC System Power (PSTR/PDTR — zero sudo, zero entitlement) & optional IOReport Chip Power
+            if powerMode == .liveSystem || powerMode == .liveChip {
+                let smcReader = self.smcPowerReader ?? SMCPowerReader()
+                self.smcPowerReader = smcReader
+                livePower.smcPower = smcReader.read(now: now)
+            } else {
+                livePower.smcPower = nil
+            }
+            if powerMode == .liveChip {
+                let reader = self.chipPowerReader ?? IOReportPowerReader()
+                self.chipPowerReader = reader
+                let chipResult = reader.sample(nowMonotonic: nowMono, now: now)
+                livePower.chipPower = chipResult.reading
+                livePower.chipPowerStatusNote = chipResult.statusNote
+            } else {
+                self.chipPowerReader?.resetBaseline()
+                livePower.chipPower = nil
+                livePower.chipPowerStatusNote = powerMode == .liveSystem
+                    ? (livePower.smcPower?.isAvailable == true ? "Live System (AppleSMC PSTR • 1s)" : "AppleSMC unavailable — showing AppleSmartBattery (~60s AC)")
+                    : "Standard AppleSmartBattery mode (~60s batch on AC)"
+            }
             snap.livePower = livePower
+            if snap.hasBattery && livePower.isAvailable {
+                snap.isOnACPower = livePower.isExternalConnected
+                snap.isCharging = livePower.isCharging
+            }
 
             // 4c. Refresh mounted disks list periodically (every 15s in Eco, or on manual Refresh)
             var refreshedVolumes: [ExternalDriveInfo]? = nil
@@ -524,7 +561,7 @@ final class SystemMonitor: ObservableObject {
                     diskWriteKBps: snap.diskWriteBytesPerSec / 1024.0,
                     netInKBps: snap.netInBytesPerSec / 1024.0,
                     netOutKBps: snap.netOutBytesPerSec / 1024.0,
-                    systemPowerWatts: snap.livePower.primaryWatts
+                    systemPowerWatts: snap.livePower.displayPrimaryWatts(mode: powerMode)
                 )
                 self.historyBuffer.append(point)
                 maybeSample = HistorySample(
@@ -624,8 +661,9 @@ final class SystemMonitor: ObservableObject {
                 currentDiskKBps: snap.diskTotalBytesPerSec / 1024.0,
                 topAppName: topApp?.displayName
             )
-            let rootCauses = Self.buildRootCauses(snapshot: snap, grouped: grouped, profiles: self.appProfileMap)
-            let findings = Self.buildAdvisorFindings(snapshot: snap, grouped: grouped)
+            let activeExternalDrives = refreshedVolumes?.filter { !$0.isInternal || $0.isRemovable } ?? currentExternalDrives
+            let rootCauses = Self.buildRootCauses(snapshot: snap, grouped: grouped, profiles: self.appProfileMap, externalDrives: activeExternalDrives)
+            let findings = Self.buildAdvisorFindings(snapshot: snap, grouped: grouped, externalDrives: activeExternalDrives)
 
             let snapLive2m = self.historyBuffer.live2m
             let snapMin15 = self.historyBuffer.min15
@@ -917,16 +955,17 @@ final class SystemMonitor: ObservableObject {
         guard actualCount > 0 else {
             return ([], 0, 0, 0, 0, 0, 0)
         }
+        let pidCount = min(Int(actualCount), pids.count)
 
         let pathBufferSize = 4096
         var pathBuffer: [CChar]? = nil
         var newPrevSamples: [Int32: ProcessDeltaState] = [:]
-        newPrevSamples.reserveCapacity(Int(actualCount))
+        newPrevSamples.reserveCapacity(pidCount)
         var newMetaCache: [Int32: CachedProcessMeta] = [:]
-        newMetaCache.reserveCapacity(Int(actualCount))
+        newMetaCache.reserveCapacity(pidCount)
 
         var entries: [ProcessEntry] = []
-        entries.reserveCapacity(Int(actualCount))
+        entries.reserveCapacity(pidCount)
 
         var totalReadRate: Double = 0
         var totalWriteRate: Double = 0
@@ -936,7 +975,7 @@ final class SystemMonitor: ObservableObject {
         var selfMemory: UInt64 = 0
         let wallNow = Date().timeIntervalSince1970
 
-        for i in 0..<Int(actualCount) {
+        for i in 0..<pidCount {
             let pid = pids[i]
             if pid <= 0 { continue }
 
@@ -1215,86 +1254,11 @@ final class SystemMonitor: ObservableObject {
         return results.sorted { $0.totalMemoryBytes > $1.totalMemoryBytes }
     }
 
-    private static func computeHealthVerdict(
-        snapshot: SystemSnapshot,
-        topGrouped: [GroupedAppEntry]
-    ) -> (level: HealthLevel, headline: String, detail: String) {
-        let cpuLevel: HealthLevel = snapshot.totalCPUPercent >= 80 ? .heavy : (snapshot.totalCPUPercent >= 55 ? .busy : .calm)
-        let diskLowLevel: HealthLevel = snapshot.diskFreeBytes < 10_000_000_000 ? .heavy : (snapshot.diskFreeBytes < 20_000_000_000 ? .busy : .calm)
-        let level = max(cpuLevel, max(snapshot.memoryPressure, max(snapshot.thermalLevel, diskLowLevel)))
-
-        let topMemApp = topGrouped.first(where: { $0.category == .apps }) ?? topGrouped.first
-        let topCPUApp = topGrouped.max(by: { $0.totalCPUPercent < $1.totalCPUPercent })
-
-        switch level {
-        case .calm:
-            if let app = topMemApp {
-                return (
-                    .calm,
-                    "Your Mac is running smoothly",
-                    "Plenty of headroom right now. \(app.displayName) is using the most memory, which is totally normal."
-                )
-            }
-            return (.calm, "Your Mac is running smoothly", "Processor Power, Active Memory, and temperature all look healthy.")
-
-        case .busy:
-            if snapshot.memoryPressure == .busy, let app = topMemApp {
-                return (
-                    .busy,
-                    "Your Mac is getting busy with memory",
-                    "\(app.displayName) is holding the largest share of Active Memory. Closing unused tabs or apps can free breathing room."
-                )
-            }
-            if let app = topCPUApp, app.totalCPUPercent >= 25 {
-                return (
-                    .busy,
-                    "Your Mac is working fairly hard",
-                    "\(app.displayName) is using the most Processor Power right now. Totally normal for calls, exports, or updates."
-                )
-            }
-            if diskLowLevel == .busy {
-                return (
-                    .busy,
-                    "Your storage is getting snug",
-                    "Less than 20 GB is free on your main drive. Keeping 15–20 GB free helps macOS stay snappy."
-                )
-            }
-            return (.busy, "Your Mac is moderately busy", "A background job or warm temperature is keeping things active.")
-
-        case .heavy:
-            if snapshot.memoryPressure == .heavy, let app = topMemApp {
-                return (
-                    .heavy,
-                    "Memory is tight — your Mac may feel slow",
-                    "\(app.displayName) is using the most memory right now. Open Advisor to safely free up space."
-                )
-            }
-            if snapshot.totalCPUPercent >= 80, let app = topCPUApp {
-                return (
-                    .heavy,
-                    "Heavy workload detected",
-                    "\(app.displayName) is pushing your processor hard. Fans may spin up until the task finishes or closes."
-                )
-            }
-            if snapshot.thermalLevel == .heavy {
-                return (
-                    .heavy,
-                    "Your Mac is running very warm",
-                    "macOS may slow down briefly to cool itself. Clear vents and close heavy apps you do not need."
-                )
-            }
-            return (
-                .heavy,
-                "Free disk space is very low",
-                "Less than 10 GB remains on your main drive. Removing large old downloads or videos will help right away."
-            )
-        }
-    }
-
     static func buildRootCauses(
         snapshot: SystemSnapshot,
         grouped: [GroupedAppEntry],
-        profiles: [String: AppBehaviorProfile]
+        profiles: [String: AppBehaviorProfile],
+        externalDrives: [ExternalDriveInfo] = []
     ) -> [RootCauseAssessment] {
         var list: [RootCauseAssessment] = []
 
@@ -1450,6 +1414,47 @@ final class SystemMonitor: ObservableObject {
             )
         }
 
+        // 6. High Live Power Draw on battery (>= 25 W)
+        if snapshot.hasBattery && !snapshot.isOnACPower, let watts = snapshot.livePower.primaryWatts, watts >= 25.0 {
+            let topEnergy = grouped.first(where: { !$0.isProtectedSystem })
+            list.append(
+                RootCauseAssessment(
+                    title: String(format: "High Battery Power Draw (%.1f W)", watts),
+                    severityRank: watts >= 40.0 ? 2 : 1,
+                    confidence: "High",
+                    durationLabel: "AppleSmartBattery",
+                    evidence: String(format: "Measured %.1f W on battery (%d%% left)", watts, snapshot.batteryPercent),
+                    explanation: "Heavy power draw drains your MacBook battery faster and generates heat.",
+                    suggestion: topEnergy != nil ? "Quit \(topEnergy!.displayName) if unused, lower screen brightness, or plug in your charger." : "Lower screen brightness or pause heavy background jobs.",
+                    relatedAppName: topEnergy?.displayName,
+                    relatedPID: topEnergy?.primaryPID,
+                    isProtected: topEnergy?.isProtectedSystem ?? true,
+                    helpKey: "diag.live_power"
+                )
+            )
+        }
+
+        // 7. Nearly full external drive(s)
+        for drive in externalDrives where drive.isLow {
+            let freeText = ByteFormatter.formatDiskGB(drive.freeBytes)
+            list.append(
+                RootCauseAssessment(
+                    title: "External Drive Low Space: \(drive.name) (\(freeText) left)",
+                    severityRank: drive.isVeryLow ? 2 : 1,
+                    confidence: "High",
+                    durationLabel: "Mounted volume",
+                    evidence: "\(freeText) free of \(ByteFormatter.formatDiskGB(drive.totalBytes)) (\(String(format: "%.0f%%", drive.freePercent)) free)",
+                    explanation: "Full external drives can slow down or fail backups and file copies.",
+                    suggestion: "Open Diagnostics → Storage → Show in Finder to review old files yourself.",
+                    relatedAppName: nil,
+                    relatedPID: nil,
+                    isProtected: true,
+                    helpKey: "diag.external_drives"
+                )
+            )
+            if list.count >= 8 { break }
+        }
+
         if list.isEmpty {
             list.append(
                 RootCauseAssessment(
@@ -1473,7 +1478,8 @@ final class SystemMonitor: ObservableObject {
 
     static func buildAdvisorFindings(
         snapshot: SystemSnapshot,
-        grouped: [GroupedAppEntry]
+        grouped: [GroupedAppEntry],
+        externalDrives: [ExternalDriveInfo] = []
     ) -> [AdvisorFinding] {
         var list: [AdvisorFinding] = []
 
@@ -1533,6 +1539,21 @@ final class SystemMonitor: ObservableObject {
             }
         }
 
+        // 3b. High Live Power Draw on battery (>= 25 W)
+        if snapshot.hasBattery && !snapshot.isOnACPower, let watts = snapshot.livePower.primaryWatts, watts >= 25.0 {
+            let topEnergy = grouped.first(where: { !$0.isProtectedSystem })
+            list.append(
+                AdvisorFinding(
+                    title: String(format: "High Battery Power Draw (%.1f W)", watts),
+                    level: watts >= 40.0 ? .heavy : .busy,
+                    explanation: String(format: "Measured %.1f W on battery (%d%% left). Heavy power draw drains battery faster and creates heat.", watts, snapshot.batteryPercent),
+                    suggestion: topEnergy != nil ? "Quit \(topEnergy!.displayName) if unused, lower screen brightness, or plug in your charger." : "Lower screen brightness or pause heavy background jobs.",
+                    relatedAppName: topEnergy?.displayName,
+                    helpKey: "diag.live_power"
+                )
+            )
+        }
+
         // 4. Thermal Check
         if snapshot.thermalState != .nominal {
             list.append(
@@ -1558,14 +1579,14 @@ final class SystemMonitor: ObservableObject {
                     explanation: "Heavy reading or writing can temporarily make opening apps feel slightly slower.",
                     suggestion: "Normal during backups, large copies, or app installs — let it finish cleanly before restarting.",
                     relatedAppName: topDisk.displayName,
-                    helpKey: "metric.disk_net"
+                    helpKey: "metric.disk"
                 )
             )
         }
 
         // 6. Low Storage
         if snapshot.diskFreeBytes < 20_000_000_000 {
-            let freeText = ByteFormatter.formatBytes(snapshot.diskFreeBytes, mode: .gigabytes)
+            let freeText = ByteFormatter.formatDiskGB(snapshot.diskFreeBytes)
             list.append(
                 AdvisorFinding(
                     title: "Low Free Storage (\(freeText) left)",
@@ -1574,6 +1595,21 @@ final class SystemMonitor: ObservableObject {
                     suggestion: "Aim for at least 15–20 GB free by clearing old installers, downloads, or unneeded videos.",
                     relatedAppName: nil,
                     helpKey: "metric.storage"
+                )
+            )
+        }
+
+        // 6b. Low External Drives
+        for drive in externalDrives where drive.isLow {
+            let freeText = ByteFormatter.formatDiskGB(drive.freeBytes)
+            list.append(
+                AdvisorFinding(
+                    title: "Low space on \(drive.name) (\(freeText) left)",
+                    level: drive.isVeryLow ? .heavy : .busy,
+                    explanation: "Mounted external drive is getting full (\(String(format: "%.0f%%", drive.freePercent)) free), which can slow backups.",
+                    suggestion: "Review files safely via Diagnostics → Storage → Show in Finder.",
+                    relatedAppName: nil,
+                    helpKey: "diag.external_drives"
                 )
             )
         }
@@ -1865,8 +1901,11 @@ final class SystemMonitor: ObservableObject {
         ]
         if let vals = try? rootURL.resourceValues(forKeys: keys) {
             let total = UInt64(max(0, vals.volumeTotalCapacity ?? 0))
-            let freeImportant = vals.volumeAvailableCapacityForImportantUsage ?? Int64(vals.volumeAvailableCapacity ?? 0)
-            return (UInt64(max(0, freeImportant)), total)
+            let free = TelemetryMath.pickVolumeFreeBytes(
+                importantUsage: vals.volumeAvailableCapacityForImportantUsage,
+                basicAvailable: vals.volumeAvailableCapacity.map { Int64($0) }
+            )
+            return (free, total)
         }
         return (0, 0)
     }

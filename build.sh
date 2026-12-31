@@ -238,19 +238,39 @@ build_arch() {
     fi
     echo "  ✓ Built: $app_dir"
 
-    if [[ "$MAKE_DMG" -eq 1 ]] && command -v hdiutil >/dev/null 2>&1; then
+    if [[ "$MAKE_DMG" -eq 1 ]]; then
         local dmg_stage="$BUILD_TMP/dmg_${arch_tag}"
         local dmg_out="$DIST_DIR/${stamp_name}.dmg"
         rm -rf "$dmg_stage" "$dmg_out"
         mkdir -p "$dmg_stage"
-        cp -R "$app_dir" "$dmg_stage/"
+        if command -v ditto >/dev/null 2>&1; then
+            ditto "$app_dir" "$dmg_stage/$(basename "$app_dir")"
+        else
+            cp -R "$app_dir" "$dmg_stage/"
+        fi
         ln -s /Applications "$dmg_stage/Applications"
-        hdiutil create \
-            -volname "${APP_NAME} v${VERSION} (${arch_tag})" \
-            -srcfolder "$dmg_stage" \
-            -ov \
-            -format UDZO \
-            "$dmg_out" </dev/null >/dev/null
+        if command -v diskutil >/dev/null 2>&1 && diskutil help image create from >/dev/null 2>&1; then
+            local dmg_log="$BUILD_TMP/diskutil_${arch_tag}.log"
+            if ! diskutil image create from \
+                --format UDZO \
+                --volumeName "${APP_NAME} v${VERSION} (${arch_tag})" \
+                "$dmg_stage" \
+                "$dmg_out" >"$dmg_log" 2>&1; then
+                echo "Error: diskutil image create from failed:" >&2
+                cat "$dmg_log" >&2
+                exit 1
+            fi
+        elif command -v hdiutil >/dev/null 2>&1; then
+            hdiutil create \
+                -volname "${APP_NAME} v${VERSION} (${arch_tag})" \
+                -srcfolder "$dmg_stage" \
+                -ov \
+                -format UDZO \
+                "$dmg_out" </dev/null >/dev/null
+        else
+            echo "Error: Neither 'diskutil image create from' nor 'hdiutil' is available to create DMGs." >&2
+            exit 1
+        fi
         echo "  ✓ Packaged DMG: $dmg_out"
     fi
 }

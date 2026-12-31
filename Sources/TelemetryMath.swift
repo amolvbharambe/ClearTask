@@ -48,6 +48,68 @@ struct NetworkInterfaceStats: Identifiable, Equatable {
     let hadCounterReset: Bool
 }
 
+enum LivePowerSourceMode: String, CaseIterable, Identifiable {
+    case liveSystem = "Live System (1s • AppleSMC PSTR)"
+    case liveChip = "Live Chip (1–2s • IOReport)"
+    case standard = "System Load (~60s AC • Standard)"
+
+    var id: String { rawValue }
+
+    var shortLabel: String {
+        switch self {
+        case .liveSystem: return "Live SMC"
+        case .liveChip: return "Chip"
+        case .standard: return "Standard"
+        }
+    }
+
+    static var defaultForCurrentArch: LivePowerSourceMode {
+        #if arch(arm64)
+        return .liveSystem
+        #else
+        return .standard
+        #endif
+    }
+}
+
+struct SMCPowerReading: Equatable {
+    var systemTotalWatts: Double? = nil // PSTR
+    var dcInWatts: Double? = nil        // PDTR
+    var updatedAt: Date = Date()
+
+    var isAvailable: Bool {
+        (systemTotalWatts ?? 0) > 0.01 || (dcInWatts ?? 0) > 0.01
+    }
+}
+
+enum EnergyRail: Equatable {
+    case cpu, gpu, ane, dram
+}
+
+struct ChipPowerReading: Equatable {
+    var cpuWatts: Double = 0
+    var gpuWatts: Double = 0
+    var aneWatts: Double = 0
+    var dramWatts: Double? = nil
+    var sampleIntervalSeconds: Double = 0
+    var updatedAt: Date = Date()
+
+    /// True when macOS zero-restricts mJ CPU/ANE/DRAM IOReport channels (seen on M4 / macOS 27+ without sudo).
+    var isCPURestricted: Bool {
+        cpuWatts <= 0.001 && aneWatts <= 0.001 && (dramWatts ?? 0) <= 0.001
+    }
+
+    /// True when only the nJ GPU Energy counter is updating live while CPU/ANE/DRAM are zero-restricted.
+    var isGPUOnlyRestricted: Bool {
+        isCPURestricted && gpuWatts > 0.001
+    }
+
+    /// Combined Apple Silicon compute power (CPU + GPU + ANE — lower than whole-Mac System Load).
+    var totalSoCWatts: Double {
+        cpuWatts + gpuWatts + aneWatts
+    }
+}
+
 struct LivePowerReading: Equatable {
     var isAvailable: Bool = false
     var systemLoadWatts: Double? = nil
@@ -60,13 +122,63 @@ struct LivePowerReading: Equatable {
     var isExternalConnected: Bool = false
     var isCharging: Bool = false
     var sourceLabel: String = "Unavailable"
+    var lastUpdatedAt: Date? = nil
+    var chipPower: ChipPowerReading? = nil
+    var chipPowerStatusNote: String = ""
+    var smcPower: SMCPowerReading? = nil
 
-    /// Best single live wattage figure for display (never invents numbers).
+    /// Best single whole-Mac wattage figure from AppleSmartBattery (never invents numbers).
     var primaryWatts: Double? {
         if let load = systemLoadWatts, load > 0 { return load }
         if let bw = batteryWatts, abs(bw) > 0.05 { return abs(bw) }
         if let inp = adapterInputWatts, inp > 0 { return inp }
         return nil
+    }
+
+    /// Best single display wattage based on user's chosen source:
+    /// - `.liveSystem`: AppleSMC PSTR (1s live) -> AppleSmartBattery fallback
+    /// - `.liveChip`: IOReport CPU+GPU+ANE (when not zero-restricted) -> AppleSMC PSTR fallback -> AppleSmartBattery
+    /// - `.standard`: AppleSmartBattery only (~60s batch on AC)
+    func displayPrimaryWatts(mode: LivePowerSourceMode) -> Double? {
+        switch mode {
+        case .liveSystem:
+            if let smcW = smcPower?.systemTotalWatts, smcW > 0.01 { return smcW }
+            return primaryWatts
+        case .liveChip:
+            if let chip = chipPower, !chip.isCPURestricted, chip.totalSoCWatts > 0.01 {
+                return chip.totalSoCWatts
+            }
+            if let smcW = smcPower?.systemTotalWatts, smcW > 0.01 { return smcW }
+            return primaryWatts
+        case .standard:
+            return primaryWatts
+        }
+    }
+
+    /// Returns true when the headline watt value comes from AppleSMC PSTR (live 1s whole-Mac watts).
+    func isShowingLiveSMC(mode: LivePowerSourceMode) -> Bool {
+        guard mode != .standard, let smcW = smcPower?.systemTotalWatts, smcW > 0.01 else { return false }
+        if mode == .liveChip, let chip = chipPower, !chip.isCPURestricted, chip.totalSoCWatts > 0.01 {
+            return false
+        }
+        return true
+    }
+
+    /// Returns true when the displayed headline watt value comes from full live IOReport CPU+GPU+ANE.
+    func isShowingLiveChip(mode: LivePowerSourceMode) -> Bool {
+        mode == .liveChip && chipPower.map { !$0.isCPURestricted && $0.totalSoCWatts > 0.01 } == true
+    }
+
+    /// Returns true when Live Chip is preferred, CPU/ANE/DRAM are restricted to 0, yet GPU nJ is live.
+    func isShowingLiveGPUOnly(mode: LivePowerSourceMode) -> Bool {
+        mode == .liveChip && chipPower?.isGPUOnlyRestricted == true
+    }
+
+    /// Friendly label matching the active wattage source.
+    func displaySourceLabel(mode: LivePowerSourceMode) -> String {
+        if isShowingLiveChip(mode: mode) { return "Live Chip (CPU+GPU+ANE)" }
+        if isShowingLiveSMC(mode: mode) { return "Live System (SMC PSTR)" }
+        return sourceLabel
     }
 }
 
@@ -274,7 +386,8 @@ enum TelemetryMath {
         adapterRatedWatts: Int?,
         timeRemainingMinutes: Int?,
         isExternalConnected: Bool,
-        isCharging: Bool
+        isCharging: Bool,
+        lastUpdatedEpochSeconds: TimeInterval? = nil
     ) -> LivePowerReading {
         let sysLoadW: Double? = telemetrySystemLoadMW.flatMap { $0 >= 0 ? Double($0) / 1000.0 : nil }
         let inputW: Double? = telemetrySystemPowerInMW.flatMap { $0 >= 0 ? Double($0) / 1000.0 : nil }
@@ -305,6 +418,11 @@ enum TelemetryMath {
             source = "Unavailable"
         }
 
+        let lastUpdated: Date? = {
+            guard let epoch = lastUpdatedEpochSeconds, epoch > 1_000_000_000 else { return nil }
+            return Date(timeIntervalSince1970: epoch)
+        }()
+
         return LivePowerReading(
             isAvailable: available,
             systemLoadWatts: sysLoadW,
@@ -316,8 +434,29 @@ enum TelemetryMath {
             timeRemainingMinutes: validTimeRemaining,
             isExternalConnected: isExternalConnected,
             isCharging: isCharging,
-            sourceLabel: source
+            sourceLabel: source,
+            lastUpdatedAt: lastUpdated
         )
+    }
+
+    /// Compact age string for when macOS last published AppleSmartBattery power telemetry.
+    static func powerAgeShort(lastUpdatedAt: Date?, now: Date = Date()) -> String {
+        guard let ts = lastUpdatedAt else { return "" }
+        let age = max(0, Int(now.timeIntervalSince(ts)))
+        if age < 5 { return "just now" }
+        if age < 120 { return "\(age)s ago" }
+        let mins = age / 60
+        return "\(mins)m ago"
+    }
+
+    /// Plain-English freshness note explaining AppleSmartBattery's ~60s AC batch cadence.
+    static func powerFreshnessLabel(lastUpdatedAt: Date?, now: Date = Date(), isOnACPower: Bool) -> String {
+        let short = powerAgeShort(lastUpdatedAt: lastUpdatedAt, now: now)
+        guard !short.isEmpty else { return "" }
+        if isOnACPower {
+            return "macOS updated \(short) (~60s batch on AC)"
+        }
+        return "macOS updated \(short)"
     }
 
     /// Friendly default network interface label when NWPathMonitor doesn't provide one.
@@ -411,5 +550,78 @@ enum TelemetryMath {
             skippedResetCount: skippedResets
         )
         return (total, items)
+    }
+
+    /// Picks reliable free-space bytes for APFS and non-APFS volumes (FAT32/exFAT/DMG).
+    /// Some non-APFS mounts return 0 (not nil) for volumeAvailableCapacityForImportantUsage.
+    static func pickVolumeFreeBytes(importantUsage: Int64?, basicAvailable: Int64?) -> UInt64 {
+        if let important = importantUsage, important > 0 {
+            return UInt64(important)
+        }
+        if let basic = basicAvailable, basic > 0 {
+            return UInt64(basic)
+        }
+        return 0
+    }
+
+    /// Matches ONLY top-level IOReport "Energy Model" rails so sub-clusters (ECPU/PCPU/GPU0) are never double-counted.
+    static func classifyIOReportEnergyChannel(name: String) -> EnergyRail? {
+        switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "CPU Energy": return .cpu
+        case "GPU Energy": return .gpu
+        case "ANE", "ANE Energy": return .ane
+        case "DRAM", "DRAM Energy": return .dram
+        default: return nil
+        }
+    }
+
+    /// Converts an IOReport energy delta into Watts (J/s), guarding against counter wraps and bad intervals.
+    static func energyDeltaToWatts(value: Int64, unitLabel: String, dt: TimeInterval) -> Double? {
+        guard value >= 0, dt > 0.2, dt <= 120.0 else { return nil }
+        let unit = unitLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let joules: Double
+        switch unit {
+        case "nJ": joules = Double(value) / 1_000_000_000.0
+        case "uJ", "µJ": joules = Double(value) / 1_000_000.0
+        case "mJ": joules = Double(value) / 1_000.0
+        case "J": joules = Double(value)
+        default: return nil
+        }
+        let watts = joules / dt
+        guard watts.isFinite, watts >= 0, watts <= 400.0 else { return nil }
+        return watts
+    }
+
+    /// Builds a validated live chip reading when at least one compute rail (CPU/GPU/ANE) is reported.
+    static func buildChipPowerReading(
+        cpuWatts: Double?,
+        gpuWatts: Double?,
+        aneWatts: Double?,
+        dramWatts: Double?,
+        dt: TimeInterval,
+        now: Date = Date()
+    ) -> ChipPowerReading? {
+        guard dt > 0.2, dt <= 120.0 else { return nil }
+        guard cpuWatts != nil || gpuWatts != nil || aneWatts != nil else { return nil }
+        return ChipPowerReading(
+            cpuWatts: max(0, cpuWatts ?? 0),
+            gpuWatts: max(0, gpuWatts ?? 0),
+            aneWatts: max(0, aneWatts ?? 0),
+            dramWatts: dramWatts.map { max(0, $0) },
+            sampleIntervalSeconds: dt,
+            updatedAt: now
+        )
+    }
+
+    /// Decodes a little-endian IEEE 754 `flt ` AppleSMC power reading (e.g. PSTR / PDTR) into Watts.
+    static func decodeSMCFloatWatts(bytes: [UInt8], dataType: String) -> Double? {
+        guard dataType == "flt ", bytes.count == 4 else { return nil }
+        let bits = UInt32(bytes[0])
+            | (UInt32(bytes[1]) << 8)
+            | (UInt32(bytes[2]) << 16)
+            | (UInt32(bytes[3]) << 24)
+        let watts = Double(Float(bitPattern: bits))
+        guard watts.isFinite, watts > 0.01, watts <= 400.0 else { return nil }
+        return watts
     }
 }

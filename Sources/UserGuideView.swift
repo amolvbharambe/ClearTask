@@ -62,7 +62,7 @@ enum UserGuideBuilder {
         - **Settings (`Cmd + ,`):**
           - **10 Quick-Select Themes** (including **AMOLED True Black `#000000`**), **8 Quick-Select Accent Swatches**, and a collapsible **Customize Full Color Palette** editor with contrast check & Reset Colors.
           - **Larger Text Mode** and **Customizable Overview Dashboard**.
-          - **Performance Controls:** Refresh Speed (`Slow 5s / Normal 2s / Fast 1s`), Pause, Low-Power/Reduced-Motion, **Monitoring Mode** (`Eco Smart-Throttled` vs. `Classic Direct Polling`), **Auto-Slow When Hidden / Battery < 20%**, **Menu Bar Only** launch, opt-in **Start at Login** (`SMAppService`), and optional **7-Day Local Trend Storage**.
+          - **Performance Controls:** Refresh Speed (`Slow 5s / Normal 2s / Fast 1s`), Pause, Low-Power/Reduced-Motion, **Monitoring Mode** (`Eco Smart-Throttled` vs. `Classic Direct Polling`), **Live Power Source** (`Live System 1s • AppleSMC PSTR` default on Apple Silicon, `Live Chip 1–2s • IOReport`, or `System Load ~60s AC • Standard`), **Auto-Slow When Hidden / Battery < 20%**, **Menu Bar Only** launch, opt-in **Start at Login** (`SMAppService`), and optional **7-Day Local Trend Storage**.
         - **Menu Bar Mini-Monitor:** Live `CPU% • RAM%` readout with health dot and quick-verdict popover (lazily mounted in Eco mode).
 
         ---
@@ -77,6 +77,7 @@ enum UserGuideBuilder {
 
         ## 6. Troubleshooting & FAQ
         - **Why do some system processes show limited counters?** ClearTask runs as a standard non-admin user with zero `sudo` or Full Disk Access prompts. Root and SIP-protected services hide internal counters on macOS.
+        - **What is the difference between Live SMC, Chip, and Standard Power?** **Live SMC (`AppleSMC PSTR/PDTR`)** reads real whole-Mac system and DC-in wattage every **1 second** with zero `sudo` (works on M4 Pro even when Apple restricts CPU `IOReport` channels). **Chip (`IOReport`)** reads `CPU + GPU + ANE` where macOS exposes them (falling back to `PSTR` + live `GPU` on M4+). **Standard (`AppleSmartBattery`)** uses strictly public APIs (~60s batch on AC). Switch anytime in **Settings**, **Live Charts → Power**, or **Diagnostics → Battery**.
         - **Why is `kernel_task` using lots of CPU?** macOS uses `kernel_task` to cool the chip down when warm. Never try to quit it — check vents and close heavy apps.
         - **Is high Active Memory bad?** Not automatically. Focus on **Memory Pressure** (`Green / Yellow / Red`) and **Swap** rather than raw GB alone.
         - **How do I prove ClearTask is 100% offline?** While ClearTask is open, run: `lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)` — empty output confirms zero open network sockets.
@@ -90,6 +91,7 @@ struct UserGuideView: View {
     let palette: ThemePalette
     let onOpenTab: (SidebarTab) -> Void
     @State private var statusMessage: String = ""
+    @State private var statusIsError = false
 
     var body: some View {
         ScrollView {
@@ -123,6 +125,7 @@ struct UserGuideView: View {
                             Button("Copy as Markdown") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(UserGuideBuilder.markdown(), forType: .string)
+                                statusIsError = false
                                 statusMessage = "Copied v\(AppInfo.version) (Build \(AppInfo.buildNumber)) guide to clipboard."
                             }
                             .buttonStyle(.bordered)
@@ -138,7 +141,7 @@ struct UserGuideView: View {
                     if !statusMessage.isEmpty {
                         Text(statusMessage)
                             .font(.caption)
-                            .foregroundColor(.green)
+                            .foregroundColor(statusIsError ? .red : .green)
                             .padding(.top, 8)
                     }
                 }
@@ -163,7 +166,7 @@ struct UserGuideView: View {
                 }
 
                 guideCard(title: "4. Every Section & How to Use It", icon: "square.grid.2x2.fill") {
-                    guideRow("Overview (Cmd + 1)", "0–100 Health Score, sub-scores, 5 customizable cards (CPU, Memory, separate Disk & Drives, separate Internet & Networks, Live Power W), mini chart, and Top 5 Apps.", tab: .overview)
+                    guideRow("Overview (Cmd + 1)", "0–100 Health Score, sub-scores, 5 customizable cards (CPU, Memory, separate Disk & Drives, separate Internet & Networks, Live Power W with SMC update age), mini chart, and Top 5 Apps.", tab: .overview)
                     guideRow("Apps & Tasks (Cmd + 2)", "Search, filter, Smart App Grouping, Everyday vs. Technical Mode, Behavior Profiles, Quit Gently, red Force Quit, and Protected Guard.", tab: .apps)
                     guideRow("Explain My Mac (Cmd + 3)", "Multi-signal Root Cause correlation, What's Changed baseline, 90s Before-and-After Verification, Worst Moments, and Safe Restart Checklist.", tab: .advisor)
                     guideRow("Live Charts (Cmd + 4)", "2m / 15m / 1h / 24h rolling graphs for CPU, Memory + Swap, Live Power (W), Disk I/O + all mounted disks, and Internet per-interface speeds (excl. VPN double-count).", tab: .charts)
@@ -197,7 +200,8 @@ struct UserGuideView: View {
                 }
 
                 guideCard(title: "6. Troubleshooting & FAQ", icon: "questionmark.bubble.fill") {
-                    bullet("Limited process counters: Normal for a standard non-admin app — root and SIP-protected processes restrict deep metrics on macOS.")
+                    bullet("Why do some system processes show limited counters? Normal for a standard non-admin app — root and SIP-protected processes restrict deep metrics on macOS.")
+                    bullet("Live SMC vs. Chip vs. Standard Power: Live SMC (AppleSMC PSTR/PDTR) shows real 1s whole-Mac watts (recommended on Apple Silicon, incl. M4+); Chip (IOReport) shows CPU+GPU+ANE where exposed (falls back to PSTR + live GPU on M4+); Standard (AppleSmartBattery) uses strictly public APIs (~60s AC batch).")
                     bullet("High kernel_task CPU: macOS cooling mechanism — never quit it; improve airflow and close heavy apps.")
                     bullet("High Active Memory: Healthy if Memory Pressure stays Green and Swap stays low.")
                     bullet("Verify 100% offline: Run `lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)` in Terminal while ClearTask is open; empty output = zero internet sockets.")
@@ -260,8 +264,10 @@ struct UserGuideView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try UserGuideBuilder.markdown().write(to: url, atomically: true, encoding: .utf8)
+                statusIsError = false
                 statusMessage = "Saved \(url.lastPathComponent)."
             } catch {
+                statusIsError = true
                 statusMessage = "Could not save guide: \(error.localizedDescription)"
             }
         }

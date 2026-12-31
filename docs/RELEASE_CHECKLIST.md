@@ -2,9 +2,81 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Feature Release:** `v2.7.0 (Build 17)` *(code updated; awaiting build/test/CI)* · **Previous Live Verified:** `v2.6.1 (Build 16)` (`PID 60170`: `106,416 KB` RSS, `183M` flat `top MEM`, `2.6%–4.4%` CPU, `0` sockets) · **Updated:** `2026-12-30`
+**Active Release:** `v2.11.1 (Build 24)` *(audited, built & pruned by user on `2026-12-31`; ready for End-User Guide export, commit & dry-run `releaseguard publish`)* · **Previous Live Check:** `v2.10.0 (Build 21)` (built on `Mac16,7`; screenshots exposed M4+ `0 mJ` CPU/ANE/DRAM restriction + `24h` bucket UX) · **Updated:** `2026-12-31`
 
-## Build, Audit & Automated Checks (`v2.7.0 Build 17`)
+## Build, Audit & Automated Checks (`v2.11.1 Build 24`)
+- [x] `releaseguard audit` completed by user (no errors reported; raw `0 FAIL, 5 WARN` line not pasted in chat yet)
+- [x] `bash Tests/run_tests.sh` completed by user (`180` assertions expected; raw line count not pasted in chat yet)
+- [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` completed by user (`arm64` + `x86_64` `.app` + `.dmg` bundles)
+- [x] Pruned older local builds (`v2.8.*`, `v2.9.*`, `v2.10.*`) via timestamped Trash (completed by user)
+- [ ] Export version-stamped End-User Guide (`ClearTask_End_User_Guide_v2.11.1_Build24.md` / `.pdf`) to attach as a public release asset (`USER_GUIDE.md` is not tracked in repo root)
+- [ ] Commit Public changes, run dry-run `~/.gemini/bin/releaseguard publish "/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/ClearTask" "v2.11.1"`, and after user confirmation publish + test `.github/workflows/build.yml` **Run workflow** dropdown (`macos-14` / `macos-latest` / `macos-15-intel`)
+
+## Prior Release (`v2.11.0 Build 23`)
+- [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`180 passed, 0 failed`** expected)
+- [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] Interactive spot-check: live 1s **AppleSMC `PSTR`** + **`PDTR` DC-In**, 3-way **`Live SMC | Chip | Standard`** switcher (`Chip` falls back to live `PSTR` + shows GPU `nJ` on M4+), `24 hours` bucket hint, and `0` open sockets (`lsof`)
+
+## Prior Release (`v2.10.1 Build 22`)
+- [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`168 passed, 0 failed`** expected)
+- [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] Interactive spot-check: real whole-Mac `System Load` headline + live `GPU W` badge + `Restricted` CPU/ANE labels + `24 hours` bucket hint + `0` open sockets (`lsof`)
+
+## Prior Release (`v2.10.0 Build 21`)
+- [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`162 passed, 0 failed`** expected)
+- [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] Interactive spot-check: **Live Chip (`1–2s • IOReport`)** ticks smoothly across Overview, Menu Bar, Live Charts, and Diagnostics → Battery; **Standard (`AppleSmartBattery`)** toggle works cleanly; `0` open network sockets (`lsof`)
+
+## Prior Release (`v2.9.0 Build 20`)
+- [x] `releaseguard audit` reports `0 FAIL` on public source tree (**`PASS: 0 FAIL, 5 WARN`** — expected `@2x.png` Retina false positives)
+- [x] `bash Tests/run_tests.sh` exits `0` (**`149 passed, 0 failed`**)
+- [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly (zero warnings/errors; clean `diskutil` progress logging)
+- [x] `lipo -archs`, `codesign --verify --deep --strict`, `hdiutil verify` (`VALID`), and `shasum -a 256 -c` (`OK`) passed
+  - `AppleSilicon.dmg` (`2,464,256 B`): `aa67acdaa64dfd514f3a444d45ae59b1a828f3baa06350ccff74181566431131`
+  - `Intel.dmg` (`2,561,536 B`): `c420bcf09d1004216bfada82f5d21505b65f8dc95d607e92fa7e8938a1f4b84b`
+- [x] Pruned local build folder to latest 2 builds (`v2.8.1` + `v2.9.0`); `v2.8.0` moved to `~/.Trash/ClearTask_old_20261230_122345/public_dist/`
+- [x] Host live verification (matching Personal `v2.9.0 Build 20` `arm64`, `PID 71721`, `2026-12-30 12:24:01 IST`): `ps %CPU 4.5%`, `RSS 121,648 KB` (~`119 MB`), `top -l 3 -s 2`: **`0.0% / 3.1% / 6.1%` CPU**, **`194–199M` MEM**, **`0 open network sockets`** (`lsof`)
+- [x] `ioreg` power baseline: `SystemLoad = 36,183 mW` (`36.2 W`), `UpdateTime = 1798613618` (`12:23:38 IST`), `TimeRemaining = 65535` (sentinel guarded)
+- [ ] Interactive UI spot-checks + do NOT `git push` or run `gh release create` until confirmed by user
+
+## Prior Release (`v2.8.1 Build 19`)
+- [x] `releaseguard audit` reports `0 FAIL` on public source tree (**`PASS: 0 FAIL, 5 WARN`** — expected `@2x.png` Retina false positives)
+- [x] `bash Tests/run_tests.sh` exits `0` (**`145 passed, 0 failed`**)
+- [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly (zero warnings/errors)
+- [x] `lipo -archs`, `codesign --verify --deep --strict`, `hdiutil verify` (`VALID`), and `shasum -a 256 -c` (`OK`) passed
+  - `AppleSilicon.dmg` (`2,465,280 B`): `6cd1e70592b2e522940db81ce41503f261da238bade3cd99795ede33cab358b4`
+  - `Intel.dmg` (`2,562,048 B`): `e6e9ec35a7af4dd614de85db40d4455947b817fc7f8b5d2f13f424b26e1e5251`
+- [x] Pruned local build folder to latest 2 builds (`v2.8.0` + `v2.8.1`); `v2.7.0` moved to `~/.Trash/ClearTask_old_20261230_121646/public_dist/`
+- [x] Host live verification (matching Personal `v2.8.1 Build 19` `arm64`, `PID 70031`, `2026-12-30 12:17:00 IST`): `RSS 117,936 KB` (~`115 MB`), `top -l 2 -s 2`: **`0.0% / 3.0%` CPU**, **`197M` MEM**, **`0 open network sockets`** (`lsof`)
+- [x] Live Power SMC cadence verified: `AppleSmartBattery.UpdateTime` ticked at `:38` every 60s (`12:11:38` `26.1→33.3 W` → `12:12:38` `26.8 W` → `12:13:38` `31.6 W` → `12:16:38` `27.1 W`); cache TTL lowered `4s/2s → 0.8s`; freshness timestamps added across Overview, Menu Bar, Live Charts & Diagnostics → Battery
+- [ ] Interactive UI spot-check + do NOT `git push` or run `gh release create` until confirmed by user
+
+## Prior Release (`v2.8.0 Build 18`)
+- [x] `releaseguard audit` reports `0 FAIL` on public source tree (**`PASS: 0 FAIL, 5 WARN`** — expected `@2x.png` Apple Retina filename false positives in `build.sh:152–160`; filenames intentionally preserved)
+- [x] `bash Tests/run_tests.sh` exits `0` (**`141 passed, 0 failed`**)
+- [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly (zero warnings/errors; migrated to `diskutil image create from --format UDZO` with `hdiutil create` fallback for macOS 13–15; `ditto` staging)
+- [x] `lipo -archs` confirms `arm64` and `x86_64` slices independently; `codesign --verify --deep --strict` passed on both `.app` bundles
+- [x] `hdiutil verify` reports `VALID` on both `.dmg` images (`2.3M` / `2,461,184 B` AppleSilicon, `2.4M` / `2,557,440 B` Intel)
+- [x] `SHA256SUMS_v2.8.0_Build18.txt` (`shasum -a 256 -c`: both `OK`) and `release_manifest_v2.8.0_Build18.json` generated
+  - `AppleSilicon.dmg`: `bd7874f6559ea9d56ad86226758a61cfc12be98383bd181a299993fd9e80d0c4`
+  - `Intel.dmg`: `c9d5be7f623c3c56ba21adff67bc513f682cbb8e96a261bbeebfb592852a0e7b`
+- [x] Local build folder pruned to latest 2 builds (`v2.7.0 Build17` + `v2.8.0 Build18`); older `v2.6.1 Build16` moved to `~/.Trash/ClearTask_old_20261230_115344/public_dist/`
+- [x] Live host baseline (matching `v2.8.0 Build 18` Personal `arm64` installed at `/Applications/ClearTask_v2.8.0_Build18_macOS_AppleSilicon.app`, `2026-12-30 11:54:12 IST`, `PID 66847`, `ELAPSED 00:18`): `ps %CPU 0.4%`, `RSS 119,952 KB` (~`117 MB`), `top -l 3 -s 2`: **`0.0% / 3.4% / 4.6%` CPU**, **`204–205M` MEM**, `6–7` threads, **`0 open network sockets`** (`lsof -nP -i -a -p 66847`)
+- [x] `ioreg` power baseline captured: `SystemLoad = 31,660 mW` (`31.7 W`), `SystemPowerIn = 31,660 mW`, `BatteryPower = 0 mW`, `AdapterDetails.Watts = 90 W`, `ExternalConnected = Yes`, `IsCharging = No`, `Voltage = 12,309 mV`, `Amperage = 0 mA`, `TimeRemaining = 65535` (sentinel guarded)
+- [ ] Interactive UI spot-checks: Live Power (`W`) in Overview + Menu Bar popover, separate **Disk & Drives** + multi-disk, separate **Internet & Networks** + VPN `utun*` separation + `Low Data` / `Hotspot` badge, `Apps & Tasks` flatRow column alignment (`196 px`), **Clear Checks** in Safe Restart Checklist, and enriched HTML/TXT/JSON report export
+- [ ] GitHub Actions CI status (`amolvbharambe/ClearTask`): `v2.7.0` (`52691882569`), `v2.6.1` (`52600422839`), and `v2.6.0` docs (`52132303156`) all timed out after `~15m` awaiting GitHub-hosted `macos-15` arm64 runner capacity (`job was not acquired by Runner of type hosted`) — code/build itself did NOT fail; `v2.7.0` release is published as `Latest`
+- [ ] Do NOT `git push` or run `gh release create` until confirmed by user
+
+## Pre-Build Fixes Applied in `v2.8.0 (Build 18)`
+- [x] Fixed compile error in `Sources/SystemMonitor.swift`: replaced accidentally pasted `RootCauseAssessment(...)` blocks inside `buildAdvisorFindings` with a proper `AdvisorFinding` for High Battery Power Draw (`>= 25 W`)
+- [x] Removed unused dead helper `computeHealthVerdict()` from `Sources/SystemMonitor.swift`
+- [x] Improved Menu Bar Live Power icon contrast (`.green` on AC / `.orange` on battery instead of `.yellow`) and added `HelpButton(topicID: "diag.live_power", size: 11)` in `Sources/MenuBarController.swift`
+- [x] Migrated `build.sh` DMG creation to `diskutil image create from --format UDZO` (with `hdiutil create` fallback for macOS 13–15) and `ditto` staging
+
+## Prior Feature Release (`v2.7.0 Build 17`)
 - [ ] `bash Tests/run_tests.sh` exits `0` (**`137 passed, 0 failed`** expected)
 - [ ] `build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
 - [ ] `lipo -archs` confirms `arm64` slice and `x86_64` slice independently

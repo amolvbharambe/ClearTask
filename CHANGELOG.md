@@ -1,5 +1,52 @@
 # Changelog
 
+## `v2.11.1 (Build 24)` — 2026-12-31
+- **SMC Non-Float Key Caching (`SMCPowerReader.swift`):** `loadKeyMeta` now verifies `dataSize == 4` and `dataType == "flt "` upfront so incompatible `PSTR`/`PDTR` keys are cached in `missingKeys` immediately instead of being re-polled every second.
+- **Secondary CI Runner Option (`.github/workflows/build.yml`):** Added a `workflow_dispatch` `runner` choice input (`macos-15` default, plus `macos-14`, `macos-latest`, and `macos-15-intel`) and raised `timeout-minutes` `12 → 15` so manual CI runs can dodge `macos-15` capacity timeouts while keeping push/PR defaults unchanged.
+- Preserves all **180** regression assertions and `v2.11.0` functionality.
+
+## `v2.11.0 (Build 23)` — 2026-12-31
+- **Real 1-Second Live Whole-Mac Power (`SMCPowerReader.swift`, `TelemetryMath.swift`, `SystemMonitor.swift`):** Adds zero-`sudo`, zero-entitlement `AppleSMC` reader decoding `PSTR` (total whole-Mac system power) and `PDTR` (DC-in power) IEEE 754 `flt ` watts directly every 1 second (80-byte `SMCKeyData` ABI verified on `Mac16,7`, `macOS 27.3.0`: `data8` offset `42`, `bytes` offset `48`).
+- **3-Way Live Power Source Switcher (`Models.swift`, `InfoAndSettingsViews.swift`, `MainViews.swift`, `MenuBarController.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`, `HelpCatalog.swift`, `UserGuideView.swift`):** Adds **`Live SMC` (`Live System (1s • AppleSMC PSTR)`, default on Apple Silicon) | `Chip` (`IOReport`) | `Standard` (`AppleSmartBattery ~60s AC`, default on Intel)** across Settings, Live Charts, and **Diagnostics → Battery** — keeping existing saved `ct.livePowerSourceMode` preferences compatible. In **Chip** mode on M4 / macOS 27+ Macs with zero-restricted CPU/ANE/DRAM `mJ` channels, falls back cleanly to live 1s `AppleSMC PSTR` while still displaying live GPU (`nJ`) watts separately.
+- **Diagnostics, Privacy & Help Sync:** Adds live `System Power (Live PSTR)` and `DC-In Power (Live PDTR)` tiles in **Diagnostics → Battery**, enriches exported `livePowerSummary`, and updates Privacy & Trust Center, `?` Help popovers, and End-User Guide.
+- Regression tests expanded from **168** to **180 assertions**.
+
+## `v2.10.1 (Build 22)` — 2026-12-31
+- **Honest M4+ Restricted CPU Detection (`TelemetryMath.swift`, `IOReportPowerReader.swift`, `MainViews.swift`, `MenuBarController.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`):** Detects when macOS zero-restricts unprivileged `mJ` CPU/ANE/DRAM `IOReport` channels (verified on `Mac16,7`, `macOS 27.3.0`), automatically headlines real whole-Mac **System Load** (e.g., `35.0 W`) instead of `0.2 W` GPU-only, labels CPU/ANE as `Restricted`, and continues showing live `1–2s` **GPU (`nJ`)** watts separately across Overview, Menu Bar, Live Charts, **Diagnostics → Battery**, and exported reports.
+- **24-Hour Chart Bucket Hint & Grammar (`ThemeAndComponents.swift`, `SecondaryViews.swift`):** Explains clearly when `15 min` / `1 hour` / `24 hours` charts are waiting for bucket #2 (`"click 2 min to see live lines now"`) and fixes singular `"Last 1 sample"` / `"1 sample"`.
+- Regression tests expanded from **162** to **168 assertions**.
+
+## `v2.10.0 (Build 21)` — 2026-12-31
+- **Live 1–2s Chip Power Mode (`IOReportPowerReader.swift`, `TelemetryMath.swift`, `SystemMonitor.swift`):** Adds optional dynamic `dlopen`/`dlsym` `libIOReport.dylib` (`"Energy Model"`) reader reporting Apple Silicon **CPU / GPU / ANE** (plus optional **DRAM**) watts on every 1–2s refresh — zero `sudo`, zero hard link, automatic safe fallback to `AppleSmartBattery` on Intel Macs or unsupported macOS versions.
+- **Live Power Source Toggle (`Models.swift`, `InfoAndSettingsViews.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`):** Adds **`Live Chip (1–2s • IOReport)`** (default on Apple Silicon) vs. **`System Load (~60s AC • Standard)`** (default on Intel) in **Settings → Performance Controls**, **Live Charts → Power**, and **Diagnostics → Battery**.
+- **Consistent Multi-Surface UI & Honest Labeling (`MainViews.swift`, `MenuBarController.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`, `HelpCatalog.swift`, `UserGuideView.swift`):** Updates Overview card, Menu Bar popover, Live Charts Power breakdown, Battery tiles, exported HTML/TXT/JSON summaries, Privacy & Trust Center, `?` Help (`setting.live_power_mode`), and End-User Guide to separate SoC chip compute watts from whole-Mac System Load.
+- Regression tests expanded from **149** to **162 assertions**.
+
+## `v2.9.0 (Build 20)` — 2026-12-30
+- **Non-APFS Free-Space Fallback (`TelemetryMath.swift`, `ExternalDriveMonitor.swift`, `SystemMonitor.swift`):** Adds `TelemetryMath.pickVolumeFreeBytes(importantUsage:basicAvailable:)` so FAT32/exFAT/DMG volumes returning `0` (not `nil`) for `volumeAvailableCapacityForImportantUsage` fall back cleanly to `volumeAvailableCapacity`.
+- **Immediate AC / Charging State Sync (`SystemMonitor.swift`):** Syncs `isOnACPower` and `isCharging` directly from `AppleSmartBattery` every `0.8s` (instead of waiting up to `10s` for the cached `IOKit.ps` read) whenever plugging or unplugging a charger.
+- **Reliability & UI Fixes:**
+  - `AlertManager.swift`: Auto-refreshes notification permission status on `NSApplication.didBecomeActiveNotification` (with `deinit` cleanup) after returning from System Settings.
+  - `StorageAnalyzer.swift`: Fixes off-by-one folder scan cap (`count >= maxItems` stops cleanly at `25,000` items instead of `25,001`).
+  - `UserGuideView.swift`: Colors failed `.md` save messages red instead of green (`statusIsError`) and refreshes Overview text to mention live SMC update age.
+  - `SystemMonitor.swift`: Adds defensive `min(Int(actualCount), pids.count)` bounds guard around the `proc_listallpids` loop.
+  - `InfoAndSettingsViews.swift`: Uses `palette.accent` instead of hardcoded `.accentColor` on the About live version readout.
+- **Cleanup & Packaging (`build.sh`, `ClearTaskApp.swift`, `ExternalDriveMonitor.swift`, `StorageAnalyzer.swift`, `HelpCatalog.swift`):** Removes unused helpers (`PendingQuitRequest`, `scanMountedExternalDrives`, `scanUserFolders`, legacy `metric.disk_net` topic) and captures `diskutil image create from` progress into a temp log (printed cleanly on non-zero exit so errors stay visible).
+- Regression tests expanded from **145** to **149 assertions**.
+
+## `v2.8.1 (Build 19)` — 2026-12-30
+- **Live Power Freshness & Sensor Tick Fix (`BatteryReader.swift`, `TelemetryMath.swift`, `SystemMonitor.swift`):** Lowered `AppleSmartBattery` `livePower` cache TTL from `4s` (AC) / `2s` (battery) to `0.8s` so every `1s` refresh picks up macOS power updates immediately (even in Eco mode). Reads `AppleSmartBattery.UpdateTime` and adds `powerAgeShort` / `powerFreshnessLabel`.
+- **Transparent `~60s` macOS SMC Update Timestamps (`MainViews.swift`, `MenuBarController.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`, `HelpCatalog.swift`):** Shows `"SMC 18s ago (~60s)"` / `"Last tick: HH:mm:ss"` across Overview, Menu Bar popover, Live Charts (noting `15 min+` for AC steps), and **Diagnostics → Battery** so users know ClearTask is live between macOS's `~60s` `PowerTelemetryData` AC batches.
+- **Refresh Button & Light-Mode Chart Contrast:** **Diagnostics → Battery → Refresh Battery Info** now triggers an immediate full `SystemMonitor` refresh, and the Live Power chart uses higher-contrast orange instead of faint yellow.
+- Regression tests expanded from **141** to **145 assertions**.
+
+## `v2.8.0 (Build 18)` — 2026-12-30
+- **Menu Bar Live Power (`W`) Strip (`MenuBarController.swift`):** Shows measured live wattage + adapter rating right inside the Menu Bar popover when exposed by `AppleSmartBattery`.
+- **Enriched Diagnostic Reports (`DiagnosticsEngine.swift`, `DiagnosticsAndPrivacyViews.swift`):** Adds `livePowerSummary`, `mountedDisksSummary`, and `networkInterfacesSummary` to `HTML`, `TXT`, and `JSON` exports (privacy-redacted & HTML-escaped by default).
+- **Advisor & Overview Smart Warnings (`SystemMonitor.swift`, `MainViews.swift`):** Adds `Low Data` / `Hotspot` badges on **Overview → Internet & Networks**, `High Battery Power Draw (>= 25 W)` and `External Drive Low Space` findings, and **Clear Checks** inside Safe Restart Checklist.
+- **5 Audit Bug Fixes:** Failed report save message colored red instead of green, `Apps & Tasks` `flatRow` Actions column aligned (`170 → 196 px`), stale `metric.disk_net` help key updated to `metric.disk`, consistent decimal GB storage formatting, and refreshed Shortcuts/Drives/Network/About Help text.
+- Regression tests expanded from **137** to **141 assertions**.
+
 ## `v2.7.0 (Build 17)` — 2026-12-30
 - **Live Power Consumption (`W`) (`BatteryReader.swift`, `TelemetryMath.swift`, `MainViews.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`):** Reads real measured hardware watts from `AppleSmartBattery` & `PowerTelemetryData` (`SystemLoad`, `SystemPowerIn`, `BatteryPower`, `AdapterDetails.Watts`, `Voltage × signed Int64 Amperage`, guarding `TimeRemaining == 65535`) — zero `sudo`. Adds live `W` card on Overview, optional Live Power (`W`) chart, and Live Power tiles in **Diagnostics → Battery** while keeping per-app Power Drain honestly labeled `(Estimate)`.
 - **Separate `Disk & Drives` and `Internet & Networks` Cards (`DashboardConfig.swift`, `MainViews.swift`):** Splits `diskNet` into 2 independent customizable cards (`5` total) with backwards-compatible decoding so legacy `"diskNet"` JSON layouts migrate cleanly to `[.disk, .network]`.

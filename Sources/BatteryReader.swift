@@ -53,6 +53,7 @@ enum BatteryReader {
         let rawAmp = dict["InstantAmperage"] ?? dict["Amperage"]
         let ampMA = signedMilliAmps(from: rawAmp)
         let timeRem = nonNegativeInt(from: dict["TimeRemaining"])
+        let updateEpoch: TimeInterval? = nonNegativeInt(from: dict["UpdateTime"]).map { TimeInterval($0) }
 
         var adapterWatts: Int? = nil
         if let adapter = dict["AdapterDetails"] as? [String: Any] {
@@ -83,7 +84,8 @@ enum BatteryReader {
             adapterRatedWatts: adapterWatts,
             timeRemainingMinutes: timeRem,
             isExternalConnected: external,
-            isCharging: charging
+            isCharging: charging,
+            lastUpdatedEpochSeconds: updateEpoch
         )
     }
 

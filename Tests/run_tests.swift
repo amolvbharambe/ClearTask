@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.7.0 (Build 17) Full Regression Tests...")
+        print("Running ClearTask v2.11.1 (Build 24) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {
@@ -799,6 +799,145 @@ do {
     expectEqual("Reports all 3 interfaces separately", multiNet.interfaces.count == 3, true)
     expectEqual("utun3 flagged as virtual VPN", multiNet.interfaces.first(where: { $0.name == "utun3" })?.isVirtualVPN == true, true)
     expectEqual("Physical en0 sorted ahead of VPN utun3", multiNet.interfaces.first?.name == "en0", true)
+}
+
+// 26. Release 2.8.0: Enriched diagnostic reports (Live Power, Disks, Networks) w/ redaction & XSS escape
+do {
+    let model = DiagnosticReportModel(
+        generatedAt: Date(timeIntervalSince1970: 1_900_000_000),
+        appVersion: "2.8.0",
+        buildNumber: 18,
+        architecture: "Apple Silicon (arm64)",
+        macOSVersion: "macOS 27.3.0",
+        hardwareModel: "Mac16,7",
+        healthScore: 95,
+        verdictLabel: "Calm",
+        cpuPercent: 12,
+        memoryUsedPercent: 48,
+        memoryPressureLabel: "Calm",
+        swapText: "0 MB",
+        diskFreeGB: 250,
+        diskTotalGB: 500,
+        thermalLabel: "Cool (Normal)",
+        uptimeText: "1d 2h",
+        startupItemCount: 5,
+        unreadableProcessCount: 2,
+        selfOverheadText: "0.8% CPU",
+        batterySummary: "100% (AC)",
+        livePowerSummary: "43.9 W (System Load) • 90 W adapter",
+        mountedDisksSummary: "/Users/alice/Backup<1> (External): 100 GB free",
+        networkInterfacesSummary: "Wi-Fi (en0): ↓ 1.2 MB/s ↑ 200 KB/s",
+        steps: [],
+        topApps: []
+    )
+    let txt = DiagnosticsEngine.renderTXT(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    let html = DiagnosticsEngine.renderHTML(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    let jsonStr = DiagnosticsEngine.renderJSON(model, redact: true, username: "alice", homeDirectory: "/Users/alice")
+    expectEqual("TXT report includes Live Power, Disks & Networks", txt.contains("43.9 W") && txt.contains("Wi-Fi (en0)"), true)
+    expectEqual("HTML report redacts path & escapes disk name", html.contains("[redacted]") && html.contains("&lt;1&gt;"), true)
+    let obj = (try? JSONSerialization.jsonObject(with: Data(jsonStr.utf8))) as? [String: Any]
+    let sys = obj?["system"] as? [String: Any]
+    expectEqual("JSON report contains livePower & mountedDisks", (sys?["livePower"] as? String)?.contains("43.9 W") == true && sys?["mountedDisks"] != nil, true)
+    expectEqual("JSON report contains networkInterfaces", (sys?["networkInterfaces"] as? String)?.contains("en0") == true, true)
+}
+
+// 27. Release 2.8.1: Live Power SMC UpdateTime parsing & freshness labels
+do {
+    let baseEpoch: TimeInterval = 1_798_613_018
+    let pwr = TelemetryMath.computeLivePower(
+        voltageMilliVolts: 12_308,
+        amperageMilliAmps: 0,
+        telemetrySystemLoadMW: 31_560,
+        telemetrySystemPowerInMW: 31_560,
+        telemetryBatteryPowerMW: 0,
+        adapterRatedWatts: 90,
+        timeRemainingMinutes: 65_535,
+        isExternalConnected: true,
+        isCharging: false,
+        lastUpdatedEpochSeconds: baseEpoch
+    )
+    expectEqual("SMC UpdateTime epoch decoded", pwr.lastUpdatedAt?.timeIntervalSince1970 == baseEpoch, true)
+    let pwrNoTime = TelemetryMath.computeLivePower(
+        voltageMilliVolts: 12_308,
+        amperageMilliAmps: 0,
+        telemetrySystemLoadMW: 31_560,
+        telemetrySystemPowerInMW: nil,
+        telemetryBatteryPowerMW: nil,
+        adapterRatedWatts: 90,
+        timeRemainingMinutes: nil,
+        isExternalConnected: true,
+        isCharging: false,
+        lastUpdatedEpochSeconds: 0
+    )
+    expectEqual("Invalid/zero UpdateTime stays nil", pwrNoTime.lastUpdatedAt == nil, true)
+    let now = Date(timeIntervalSince1970: baseEpoch + 22)
+    expectEqual("Short age formats 22s ago", TelemetryMath.powerAgeShort(lastUpdatedAt: pwr.lastUpdatedAt, now: now) == "22s ago", true)
+    expectEqual("AC freshness explains ~60s batch", TelemetryMath.powerFreshnessLabel(lastUpdatedAt: pwr.lastUpdatedAt, now: now, isOnACPower: true).contains("~60s batch on AC"), true)
+}
+
+// 28. Release 2.9.0: Non-APFS volume free-space fallback
+do {
+    expectEqual("Prefers positive APFS important-usage free bytes", TelemetryMath.pickVolumeFreeBytes(importantUsage: 15_000_000_000, basicAvailable: 12_000_000_000) == 15_000_000_000, true)
+    expectEqual("Falls back to basicAvailable when importantUsage is 0", TelemetryMath.pickVolumeFreeBytes(importantUsage: 0, basicAvailable: 8_500_000_000) == 8_500_000_000, true)
+    expectEqual("Falls back when importantUsage is nil", TelemetryMath.pickVolumeFreeBytes(importantUsage: nil, basicAvailable: 4_000_000_000) == 4_000_000_000, true)
+    expectEqual("Negative/nil values clamp safely to 0", TelemetryMath.pickVolumeFreeBytes(importantUsage: -5, basicAvailable: nil) == 0, true)
+}
+
+// 29. Release 2.10.0: IOReport live chip energy channel classification, unit conversion & mode preference
+do {
+    expectEqual("CPU Energy matches .cpu", TelemetryMath.classifyIOReportEnergyChannel(name: "CPU Energy") == .cpu, true)
+    expectEqual("GPU Energy matches .gpu", TelemetryMath.classifyIOReportEnergyChannel(name: "GPU Energy") == .gpu, true)
+    expectEqual("ANE matches .ane", TelemetryMath.classifyIOReportEnergyChannel(name: "ANE") == .ane, true)
+    expectEqual("DRAM Energy matches .dram", TelemetryMath.classifyIOReportEnergyChannel(name: "DRAM Energy") == .dram, true)
+    expectEqual("Sub-cluster ECPU rejected to prevent double-counting", TelemetryMath.classifyIOReportEnergyChannel(name: "ECPU") == nil, true)
+    expectEqual("Sub-cluster GPU0 rejected to prevent double-counting", TelemetryMath.classifyIOReportEnergyChannel(name: "GPU0") == nil, true)
+    expectApprox("mJ over 2s converts to 2.5 W", TelemetryMath.energyDeltaToWatts(value: 5_000, unitLabel: "mJ", dt: 2.0) ?? -1, 2.5)
+    expectApprox("uJ over 1s converts to 1.2 W", TelemetryMath.energyDeltaToWatts(value: 1_200_000, unitLabel: "µJ", dt: 1.0) ?? -1, 1.2)
+    expectEqual("Negative or huge bogus energy delta rejected", TelemetryMath.energyDeltaToWatts(value: -10, unitLabel: "mJ", dt: 1.0) == nil && TelemetryMath.energyDeltaToWatts(value: 900_000, unitLabel: "mJ", dt: 1.0) == nil, true)
+    let chip = TelemetryMath.buildChipPowerReading(cpuWatts: 3.5, gpuWatts: 1.2, aneWatts: 0.3, dramWatts: 0.8, dt: 1.0)
+    expectApprox("Chip totalSoCWatts sums CPU+GPU+ANE = 5.0 W", chip?.totalSoCWatts ?? -1, 5.0)
+    var reading = LivePowerReading(isAvailable: true, systemLoadWatts: 32.0, chipPower: chip)
+    expectApprox("displayPrimaryWatts prefers live chip when enabled", reading.displayPrimaryWatts(mode: .liveChip) ?? -1, 5.0)
+    expectApprox("displayPrimaryWatts uses System Load in Standard mode", reading.displayPrimaryWatts(mode: .standard) ?? -1, 32.0)
+    reading.chipPower = nil
+    expectApprox("displayPrimaryWatts falls back to System Load when chip nil", reading.displayPrimaryWatts(mode: .liveChip) ?? -1, 32.0)
+}
+
+// 30. Release 2.10.1: M4+ restricted CPU/ANE/DRAM (0 mJ) fallback to System Load + live GPU badge
+do {
+    let m4Restricted = TelemetryMath.buildChipPowerReading(cpuWatts: 0.0, gpuWatts: 0.88, aneWatts: 0.0, dramWatts: 0.0, dt: 1.0)!
+    expectEqual("M4 GPU-only reading flags isCPURestricted", m4Restricted.isCPURestricted, true)
+    expectEqual("M4 GPU-only reading flags isGPUOnlyRestricted", m4Restricted.isGPUOnlyRestricted, true)
+    let pwr = LivePowerReading(isAvailable: true, systemLoadWatts: 35.0, chipPower: m4Restricted)
+    expectApprox("displayPrimaryWatts falls back to System Load when CPU restricted", pwr.displayPrimaryWatts(mode: .liveChip) ?? -1, 35.0)
+    expectEqual("isShowingLiveChip is false when CPU restricted", pwr.isShowingLiveChip(mode: .liveChip), false)
+    expectEqual("isShowingLiveGPUOnly is true when GPU live and CPU restricted", pwr.isShowingLiveGPUOnly(mode: .liveChip), true)
+    let m2Full = TelemetryMath.buildChipPowerReading(cpuWatts: 2.4, gpuWatts: 0.6, aneWatts: 0.0, dramWatts: 0.0, dt: 1.0)!
+    expectEqual("Full active CPU reading is NOT flagged restricted", m2Full.isCPURestricted, false)
+}
+
+// 31. Release 2.11.0: AppleSMC PSTR/PDTR float decoding & 3-mode precedence
+do {
+    expectApprox("SMC PSTR sample 1 decodes 35.608 W", TelemetryMath.decodeSMCFloatWatts(bytes: [0xf3, 0x6e, 0x0e, 0x42], dataType: "flt ") ?? -1, 35.608)
+    expectApprox("SMC PSTR sample 2 decodes 38.981 W", TelemetryMath.decodeSMCFloatWatts(bytes: [0xce, 0xec, 0x1b, 0x42], dataType: "flt ") ?? -1, 38.981)
+    expectEqual("SMC decoder rejects non-float dataType", TelemetryMath.decodeSMCFloatWatts(bytes: [0xf3, 0x6e, 0x0e, 0x42], dataType: "sp78") == nil, true)
+    expectEqual("SMC decoder rejects wrong byte length", TelemetryMath.decodeSMCFloatWatts(bytes: [0xf3, 0x6e], dataType: "flt ") == nil, true)
+    expectEqual("SMC decoder rejects zero, negative, NaN & >400 W",
+                TelemetryMath.decodeSMCFloatWatts(bytes: [0, 0, 0, 0], dataType: "flt ") == nil &&
+                TelemetryMath.decodeSMCFloatWatts(bytes: [0, 0, 0x80, 0xbf], dataType: "flt ") == nil &&
+                TelemetryMath.decodeSMCFloatWatts(bytes: [0, 0, 0xc0, 0x7f], dataType: "flt ") == nil &&
+                TelemetryMath.decodeSMCFloatWatts(bytes: [0, 0, 0xfa, 0x43], dataType: "flt ") == nil,
+                true)
+    let m4Restricted = TelemetryMath.buildChipPowerReading(cpuWatts: 0.0, gpuWatts: 0.88, aneWatts: 0.0, dramWatts: 0.0, dt: 1.0)!
+    let smc = SMCPowerReading(systemTotalWatts: 38.9, dcInWatts: 38.1)
+    let pwr = LivePowerReading(isAvailable: true, systemLoadWatts: 35.0, sourceLabel: "System Load", chipPower: m4Restricted, smcPower: smc)
+    expectApprox("displayPrimaryWatts(.liveSystem) prefers SMC PSTR over battery", pwr.displayPrimaryWatts(mode: .liveSystem) ?? -1, 38.9)
+    expectApprox("displayPrimaryWatts(.liveChip) falls back to SMC PSTR when CPU restricted", pwr.displayPrimaryWatts(mode: .liveChip) ?? -1, 38.9)
+    expectApprox("displayPrimaryWatts(.standard) ignores SMC PSTR and Chip", pwr.displayPrimaryWatts(mode: .standard) ?? -1, 35.0)
+    expectEqual("isShowingLiveSMC(.liveSystem) is true", pwr.isShowingLiveSMC(mode: .liveSystem), true)
+    expectEqual("isShowingLiveSMC(.liveChip) is true when CPU restricted", pwr.isShowingLiveSMC(mode: .liveChip), true)
+    expectEqual("isShowingLiveSMC(.standard) is false", pwr.isShowingLiveSMC(mode: .standard), false)
+    expectEqual("displaySourceLabel(.liveSystem) is Live System (SMC PSTR)", pwr.displaySourceLabel(mode: .liveSystem) == "Live System (SMC PSTR)", true)
 }
 
         print("")

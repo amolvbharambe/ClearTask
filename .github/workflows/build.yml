@@ -6,6 +6,17 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub-hosted macOS runner (switch if macos-15 times out waiting for capacity)"
+        required: false
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-14
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -17,8 +28,8 @@ concurrency:
 jobs:
   test-and-build:
     name: Test & Build (arm64 + x86_64)
-    runs-on: macos-15
-    timeout-minutes: 12
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -51,5 +62,6 @@ jobs:
             dist/release_manifest_v*.json
           retention-days: 14
 
-  # Note: `macos-15` runs Apple Silicon (arm64) and cross-compiles x86_64 cleanly.
-  # Add a second job on an Intel macOS runner if enabled for your repository.
+  # Note: Defaults to `macos-15` (Apple Silicon arm64, cross-compiles x86_64 cleanly).
+  # If GitHub-hosted `macos-15` capacity times out, trigger "Run workflow" manually and pick
+  # `macos-14` (arm64), `macos-latest`, or `macos-15-intel` (x86_64).

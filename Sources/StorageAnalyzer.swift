@@ -202,11 +202,6 @@ enum StorageAnalyzer {
         )
     }
 
-    /// Backwards-compatible folder-only scan wrapper.
-    static func scanUserFolders(maxFilesPerFolder: Int = 25_000) -> [StorageFolderSummary] {
-        scanUserFoldersDeep(maxFilesPerFolder: maxFilesPerFolder).folders
-    }
-
     private static func scanDirectory(
         url: URL,
         groupName: String,
@@ -235,11 +230,11 @@ enum StorageAnalyzer {
         var records: [ScannedFileItem] = []
 
         for case let fileURL as URL in enumerator {
-            count += 1
-            if count > maxItems {
+            if count >= maxItems {
                 capped = true
                 break
             }
+            count += 1
             if let values = try? fileURL.resourceValues(forKeys: Set(keys)),
                values.isRegularFile == true {
                 let logical = UInt64(max(0, values.fileSize ?? 0))

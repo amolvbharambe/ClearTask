@@ -174,26 +174,26 @@ enum HelpCatalog {
             HelpTopic(
                 "diag.live_power",
                 title: "Live Power Consumption (Measured Watts)",
-                what: "Displays live total Mac power draw (W), wall-adapter input/rating (W), battery charging/discharging flow (±W), pack voltage (V), and current (mA) from AppleSmartBattery.",
-                why: "Shows how much real hardware energy your Mac is drawing right now — zero sudo required.",
-                how: "Check Overview → Live Power, Live Charts → Power, or Diagnostics → Battery. Time Remaining hides Apple's 65535 sentinel automatically.",
-                extra: "Measured total wattage only. Exact per-app watts require sudo powermetrics, so per-app Power Drain remains clearly labeled (Estimate)."
+                what: "Supports three zero-sudo sources: Live System (AppleSMC PSTR/PDTR whole-Mac watts updating every 1s on Apple Silicon), Live Chip (IOReport CPU/GPU/ANE where exposed), and Standard (AppleSmartBattery ~60s AC batch).",
+                why: "Shows real live whole-Mac wattage ticking every second without sudo — even on M4+ Macs where Apple restricts unprivileged IOReport CPU channels.",
+                how: "Switch between Live SMC, Chip, and Standard anytime in Settings → Performance Controls, Live Charts → Power, or Diagnostics → Battery.",
+                extra: "PSTR measures whole-Mac draw (includes screen, SSD, Wi-Fi, USB ports & chip); PDTR measures DC-in adapter draw. If AppleSMC or IOReport is unavailable (e.g., Intel Macs), ClearTask falls back cleanly to AppleSmartBattery. Time Remaining hides Apple's 65535 sentinel."
+            ),
+            HelpTopic(
+                "setting.live_power_mode",
+                title: "Live Power Source (Live SMC vs. Chip vs. Standard)",
+                what: "Chooses between real 1-second whole-Mac watts (AppleSMC PSTR), optional per-rail compute watts (IOReport), or strictly documented AppleSmartBattery (~60s batch on AC).",
+                why: "On M4+ Macs, Apple restricts CPU/ANE/DRAM IOReport channels to 0 without sudo — AppleSMC PSTR delivers real 1-second whole-Mac watts with zero admin rights.",
+                how: "Pick Live SMC (recommended on Apple Silicon), Chip (for M1–M3 CPU/GPU/ANE breakdown or live GPU nJ + PSTR on M4+), or Standard (~60s public API only).",
+                extra: "All three modes are strictly read-only and zero-sudo. AppleSMC and IOReport are undocumented macOS interfaces — if unavailable on a future macOS update, ClearTask falls back automatically to AppleSmartBattery."
             ),
             HelpTopic(
                 "chart.power",
                 title: "Live Power Consumption Chart",
-                what: "Rolling history of measured System Load / Battery Flow wattage over 2 min, 15 min, 1 hour, or 24 hours.",
-                why: "Spots sustained high-wattage workloads or charger throttling while plugged in or on battery.",
-                how: "Visible automatically whenever your Mac exposes live AppleSmartBattery wattage.",
-                extra: "Zero sudo and zero fabricated numbers — hidden cleanly if macOS does not expose live watts."
-            ),
-            HelpTopic(
-                "metric.disk_net",
-                title: "Disk & Internet Activity",
-                what: "Live read/write speed on your Mac's drive and download/upload speed over active network interfaces (Wi-Fi / Ethernet).",
-                why: "Explains sudden sluggishness from big downloads, Time Machine backups, or video syncs.",
-                how: "Check whether high Disk speed is coming from an app you expect (like Photos or backups).",
-                extra: "Network totals track non-loopback network interfaces since ClearTask opened. Does not inspect websites or packet contents."
+                what: "Rolling history of measured watts over 2 min, 15 min, 1 hour, or 24 hours — plots 1s AppleSMC PSTR, Live Chip (CPU+GPU+ANE), or AppleSmartBattery System Load.",
+                why: "Spots live wattage spikes during builds, calls, or heavy GPU/browser loads right as they happen.",
+                how: "Use the Live SMC | Chip | Standard toggle in the chart header to switch anytime without restarting.",
+                extra: "Zero sudo and zero fabricated numbers. Longer views (15m / 1h / 24h) group samples into wider buckets before drawing bucket #2."
             ),
             HelpTopic(
                 "metric.battery",
@@ -721,10 +721,10 @@ enum HelpCatalog {
             HelpTopic(
                 "setting.shortcuts",
                 title: "Keyboard Shortcuts",
-                what: "Quick Command-key shortcuts for jumping between screens and pausing or refreshing monitoring.",
+                what: "Quick Command-key shortcuts for jumping between screens, opening Settings or the End-User Guide, and pausing or refreshing monitoring.",
                 why: "Speeds up navigation without reaching for the trackpad or mouse.",
-                how: "Press Cmd+1..5 to switch main screens, Cmd+R to refresh now, or Cmd+P to pause/resume.",
-                extra: "Shortcuts also appear in the macOS top menu bar under Navigate and Monitor."
+                how: "Press Cmd+1..6 for main views and User Guide, Cmd+, for Settings, Shift+Cmd+? for Help → End-User Guide, Cmd+R to refresh, or Cmd+P to pause/resume.",
+                extra: "Shortcuts also appear in the macOS top menu bar under ClearTask, Navigate, Monitor, and Help."
             ),
             HelpTopic(
                 "insights.worst_moments",
@@ -760,19 +760,19 @@ enum HelpCatalog {
             ),
             HelpTopic(
                 "diag.external_drives",
-                title: "External Drives & Mounted Volumes",
-                what: "Lists USB drives, SD cards, external SSDs, and mounted disk images with free space warnings.",
-                why: "Full external drives can slow backups or cause Time Machine failures.",
+                title: "Mounted Disks & External Drives",
+                what: "Lists internal SSD(s), extra partitions, USB drives, SD cards, external SSDs, and mounted disk images with free-space warnings.",
+                why: "Full internal or external drives can slow macOS Swap, backups, or Time Machine.",
                 how: "Click Refresh Drives anytime after plugging in a drive. Click Show in Finder to inspect or eject safely.",
-                extra: "Read-only — ClearTask never auto-ejects or modifies files on any drive."
+                extra: "Read-only — skips duplicate /System/Volumes/* APFS mounts and never auto-ejects or modifies files."
             ),
             HelpTopic(
                 "charts.network_state",
                 title: "Network Connection State",
-                what: "Shows whether your Mac is on Wi-Fi, Ethernet, Hotspot, Offline, or Low Data Mode.",
+                what: "Shows whether your Mac is on Wi-Fi, Ethernet, Hotspot, Offline, or Low Data Mode — and labels multiple active interfaces via NWPathMonitor.",
                 why: "Explains slow cloud syncs or delayed macOS updates without blaming your apps.",
                 how: "Uses Apple's local NWPathMonitor API automatically.",
-                extra: "Reads path status flags only — never inspects websites, URLs, IP traffic, or personal data."
+                extra: "Reads path status flags and interface types only — never inspects websites, URLs, IP traffic, or personal data."
             ),
             HelpTopic(
                 "setting.persist_trends",

@@ -11,13 +11,22 @@ struct ChartsView: View {
     private var snap: SystemSnapshot { monitor.snapshot }
     private var points: [TimelinePoint] { monitor.timelinePoints(for: selectedRange) }
 
+    private var rangeEmptyHint: String? {
+        guard points.count < 2, selectedRange != .live2m, monitor.timelineLive2m.count >= 2 else {
+            return nil
+        }
+        let sec = Int(selectedRange.bucketSeconds)
+        let span = sec >= 60 ? "\(sec / 60) min" : "\(sec)s"
+        return "Waiting for bucket #2 in \(selectedRange.rawValue) view (\(span) per point) — click 2 min to see live lines now."
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     SectionHeaderRow(
                         "Live Performance Charts",
-                        subtitle: "Recording for \(DurationFormatter.format(monitor.recordingElapsedSeconds)) • \(points.count) sample(s) in \(selectedRange.rawValue) view.",
+                        subtitle: "Recording for \(DurationFormatter.format(monitor.recordingElapsedSeconds)) • \(points.count) \(points.count == 1 ? "sample" : "samples") in \(selectedRange.rawValue) view.",
                         helpKey: "nav.charts",
                         palette: palette
                     )
@@ -103,7 +112,8 @@ struct ChartsView: View {
                             unitSuffix: "%",
                             lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
-                            height: 165
+                            height: 165,
+                            emptyHint: rangeEmptyHint
                         )
                     }
                 }
@@ -138,38 +148,93 @@ struct ChartsView: View {
                             unitSuffix: "%",
                             lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
-                            height: 125
+                            height: 125,
+                            emptyHint: rangeEmptyHint
                         )
                     }
                 }
 
-                // Live Hardware Power Chart (shown when real measured watts are exposed)
+                // Live Hardware Power Chart (supports 1s AppleSMC PSTR, optional IOReport Live Chip, or standard AppleSmartBattery SMC)
+                let powerMode = settings.livePowerSourceMode
+                let showingSMC = snap.livePower.isShowingLiveSMC(mode: powerMode)
+                let showingChip = snap.livePower.isShowingLiveChip(mode: powerMode)
+                let showingGPUOnly = snap.livePower.isShowingLiveGPUOnly(mode: powerMode)
+                let chartWatts = snap.livePower.displayPrimaryWatts(mode: powerMode)
                 let powerValues = points.compactMap { $0.systemPowerWatts }
-                if !powerValues.isEmpty || snap.livePower.primaryWatts != nil {
+                if !powerValues.isEmpty || chartWatts != nil || powerMode != .standard {
+                    let pwrFresh = TelemetryMath.powerFreshnessLabel(lastUpdatedAt: snap.livePower.lastUpdatedAt, now: snap.timestamp, isOnACPower: snap.livePower.isExternalConnected)
+                    let powerSubtitle: String = {
+                        if showingSMC {
+                            let dcNote = snap.livePower.smcPower?.dcInWatts.map { String(format: " • DC-In: %.1f W", $0) } ?? ""
+                            let ratedNote = snap.livePower.adapterRatedWatts.flatMap { snap.livePower.isExternalConnected ? " • \($0) W adapter" : nil } ?? ""
+                            return "AppleSMC PSTR (live 1s)\(dcNote)\(ratedNote) — zero sudo."
+                        }
+                        if showingChip {
+                            let sysNote = snap.livePower.systemLoadWatts.map { String(format: " • Whole-Mac Sys Load: %.1f W (60s SMC)", $0) } ?? ""
+                            return "\(snap.livePower.chipPowerStatusNote)\(sysNote)"
+                        }
+                        let gpuNote = showingGPUOnly ? (snap.livePower.chipPower.map { String(format: " • Live GPU: %.2f W (1–2s)", $0.gpuWatts) } ?? "") : ""
+                        return "\(snap.livePower.sourceLabel)\(snap.livePower.adapterRatedWatts.map { " • \($0) W adapter" } ?? "")\(gpuNote)\(pwrFresh.isEmpty ? "" : " • \(pwrFresh)")"
+                    }()
                     ClearCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 10) {
-                            HStack {
+                            HStack(spacing: 10) {
                                 SectionHeaderRow(
-                                    "Live Power Consumption (Watts)",
-                                    subtitle: "\(snap.livePower.sourceLabel)\(snap.livePower.adapterRatedWatts.map { " • \($0) W adapter connected" } ?? "") — zero sudo.",
+                                    showingSMC ? "Live System Power (Watts • 1s)" : (showingChip ? "Live Chip Power (Watts • 1–2s)" : "Live Power Consumption (Watts)"),
+                                    subtitle: powerSubtitle,
                                     helpKey: "chart.power",
                                     palette: palette
                                 )
-                                if let w = snap.livePower.primaryWatts {
+                                Picker("", selection: $settings.livePowerSourceMode) {
+                                    ForEach(LivePowerSourceMode.allCases) { mode in
+                                        Text(mode.shortLabel).tag(mode)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(width: 215)
+                                .onChange(of: settings.livePowerSourceMode) { _ in
+                                    monitor.resetChipPowerBaseline()
+                                    monitor.refreshNow(forceFreshSensors: true)
+                                }
+                                if let w = chartWatts {
                                     Text(String(format: "%.1f W", w))
                                         .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                        .foregroundColor(.yellow)
+                                        .foregroundColor(.orange)
                                 }
+                            }
+                            if showingChip, let chip = snap.livePower.chipPower {
+                                HStack(spacing: 14) {
+                                    Text(String(format: "CPU: %.2f W", chip.cpuWatts)).font(.caption.monospaced()).foregroundColor(.blue)
+                                    Text(String(format: "GPU: %.2f W", chip.gpuWatts)).font(.caption.monospaced()).foregroundColor(.purple)
+                                    Text(String(format: "ANE: %.2f W", chip.aneWatts)).font(.caption.monospaced()).foregroundColor(.teal)
+                                    if let dram = chip.dramWatts {
+                                        Text(String(format: "DRAM: %.2f W", dram)).font(.caption.monospaced()).foregroundColor(palette.secondaryText)
+                                    }
+                                    Spacer()
+                                }
+                            } else if showingGPUOnly, let chip = snap.livePower.chipPower {
+                                HStack(spacing: 12) {
+                                    Text(String(format: "GPU (live 1–2s): %.2f W", chip.gpuWatts)).font(.caption.monospaced()).foregroundColor(.purple)
+                                    Text(showingSMC ? "CPU / ANE / DRAM restricted by macOS — showing real 1s AppleSMC PSTR above" : "CPU / ANE / DRAM: restricted to 0 by macOS (M4+ rootless) — showing real whole-Mac System Load above")
+                                        .font(.caption2)
+                                        .foregroundColor(palette.secondaryText)
+                                    Spacer()
+                                }
+                            } else if powerMode != .standard && !showingSMC && !snap.livePower.chipPowerStatusNote.isEmpty {
+                                Text(snap.livePower.chipPowerStatusNote)
+                                    .font(.caption2)
+                                    .foregroundColor(palette.secondaryText)
                             }
                             LiveLineChart(
                                 series: [
-                                    SeriesData(name: "Power", values: powerValues, color: .yellow)
+                                    SeriesData(name: showingSMC ? "System Power (PSTR)" : (showingChip ? "Chip (CPU+GPU+ANE)" : "System Load"), values: powerValues, color: .orange)
                                 ],
                                 maxValue: nil,
                                 unitSuffix: " W",
                                 lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                                 palette: palette,
-                                height: 120
+                                height: 120,
+                                emptyHint: rangeEmptyHint
                             )
                         }
                     }
@@ -200,7 +265,8 @@ struct ChartsView: View {
                             unitSuffix: " KB/s",
                             lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
-                            height: 135
+                            height: 135,
+                            emptyHint: rangeEmptyHint
                         )
                         if !monitor.mountedVolumes.isEmpty {
                             Divider().opacity(0.45)
@@ -253,7 +319,8 @@ struct ChartsView: View {
                             unitSuffix: " KB/s",
                             lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                             palette: palette,
-                            height: 135
+                            height: 135,
+                            emptyHint: rangeEmptyHint
                         )
                         if !snap.networkInterfaces.isEmpty {
                             Divider().opacity(0.45)

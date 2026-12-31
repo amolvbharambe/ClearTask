@@ -406,44 +406,91 @@ struct OverviewView: View {
             )
         case .energy:
             let pwr = snap.livePower
+            let mode = settings.livePowerSourceMode
+            let showingSMC = pwr.isShowingLiveSMC(mode: mode)
+            let showingChip = pwr.isShowingLiveChip(mode: mode)
+            let showingGPUOnly = pwr.isShowingLiveGPUOnly(mode: mode)
+            let displayWatts = pwr.displayPrimaryWatts(mode: mode)
             let wattsText: String = {
-                if let w = pwr.primaryWatts {
+                if let w = displayWatts {
                     return String(format: "%.1f W", w)
                 }
                 return snap.isCalibrating ? "Calibrating" : (energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Medium" : "High"))
             }()
+            let ageShort = TelemetryMath.powerAgeShort(lastUpdatedAt: pwr.lastUpdatedAt, now: snap.timestamp)
             let pwrDetail: String = {
                 var parts: [String] = []
-                if let load = pwr.systemLoadWatts, load > 0 {
-                    parts.append("System Load (Measured)")
-                } else if let bw = pwr.batteryWatts, abs(bw) > 0.05 {
-                    parts.append(bw > 0 ? String(format: "Charging +%.1f W", bw) : String(format: "Discharging %.1f W", bw))
+                if showingSMC {
+                    parts.append("PSTR (Live 1s)")
+                    if let dc = pwr.smcPower?.dcInWatts, dc > 0.01 {
+                        parts.append(String(format: "DC-In %.1f W", dc))
+                    }
+                    if let rated = pwr.adapterRatedWatts, pwr.isExternalConnected {
+                        parts.append("\(rated) W adapter")
+                    } else if snap.hasBattery {
+                        parts.append("\(snap.batteryPercent)% \(snap.isOnACPower ? "AC" : "battery")")
+                    }
+                    if showingGPUOnly, let gpuW = pwr.chipPower?.gpuWatts {
+                        parts.append(String(format: "GPU %.2f W", gpuW))
+                    }
+                } else if showingChip, let chip = pwr.chipPower {
+                    parts.append(String(format: "CPU %.1f • GPU %.1f • ANE %.1f W", chip.cpuWatts, chip.gpuWatts, chip.aneWatts))
+                    if let sys = pwr.systemLoadWatts, sys > 0 {
+                        parts.append(String(format: "Sys %.0fW", sys))
+                    }
+                    parts.append("Live 1–2s")
+                } else {
+                    if let load = pwr.systemLoadWatts, load > 0 {
+                        parts.append("System Load")
+                    } else if let bw = pwr.batteryWatts, abs(bw) > 0.05 {
+                        parts.append(bw > 0 ? String(format: "Charging +%.1f W", bw) : String(format: "Discharging %.1f W", bw))
+                    }
+                    if let rated = pwr.adapterRatedWatts, pwr.isExternalConnected {
+                        parts.append("\(rated) W adapter")
+                    } else if snap.hasBattery {
+                        parts.append("\(snap.batteryPercent)% \(snap.isOnACPower ? "AC" : "battery")")
+                    }
+                    if showingGPUOnly, let gpuW = pwr.chipPower?.gpuWatts {
+                        parts.append(String(format: "Live GPU %.2f W", gpuW))
+                    }
+                    if !ageShort.isEmpty {
+                        parts.append(pwr.isExternalConnected ? "SMC \(ageShort) (~60s)" : "SMC \(ageShort)")
+                    }
+                    if !showingGPUOnly {
+                        let estText = energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Med" : "High")
+                        parts.append("App est.: \(estText)")
+                    }
                 }
-                if let rated = pwr.adapterRatedWatts, pwr.isExternalConnected {
-                    parts.append("\(rated) W adapter")
-                } else if snap.hasBattery {
-                    parts.append("\(snap.batteryPercent)% \(snap.isOnACPower ? "AC" : "battery")")
-                }
-                let estText = energyLevel == .calm ? "Low" : (energyLevel == .busy ? "Med" : "High")
-                parts.append("App drain: \(estText) (Est.)")
                 return parts.joined(separator: " • ")
             }()
             let pwrProgress: Double = {
-                if let w = pwr.primaryWatts {
-                    let maxScale = Double(max(60, pwr.adapterRatedWatts ?? 90))
+                if let w = displayWatts {
+                    let maxScale = showingChip ? 60.0 : Double(max(60, pwr.adapterRatedWatts ?? 90))
                     return min(1.0, w / maxScale)
                 }
                 return min(1.0, totalEnergyIndex / 180.0)
             }()
+            let techSub: String = {
+                if showingSMC {
+                    return "AppleSMC PSTR • live 1s"
+                }
+                if showingChip {
+                    return pwr.chipPowerStatusNote.isEmpty ? "Live Chip (IOReport)" : pwr.chipPowerStatusNote
+                }
+                if mode != .standard && !pwr.chipPowerStatusNote.isEmpty {
+                    return pwr.chipPowerStatusNote
+                }
+                return ageShort.isEmpty ? pwr.sourceLabel : "\(pwr.sourceLabel) • \(ageShort)"
+            }()
             MetricCard(
-                title: pwr.primaryWatts != nil ? "Live Power" : "Power Drain (Estimate)",
-                technicalSubtitle: pwr.sourceLabel,
+                title: showingSMC ? "Live System Power" : (showingChip ? "Live Chip Power" : (displayWatts != nil ? "Live Power" : "Power Drain (Estimate)")),
+                technicalSubtitle: techSub,
                 value: wattsText,
                 detail: pwrDetail,
                 progress: snap.isCalibrating ? 0 : pwrProgress,
                 level: snap.isCalibrating ? .calm : energyLevel,
                 icon: "bolt.heart.fill",
-                helpKey: pwr.primaryWatts != nil ? "diag.live_power" : "metric.energy",
+                helpKey: displayWatts != nil ? "diag.live_power" : "metric.energy",
                 showTechnical: settings.showTechnicalLabels,
                 lowPower: settings.lowPowerMode || settings.ecoModeEnabled,
                 palette: palette
@@ -551,6 +598,24 @@ struct OverviewView: View {
                             .padding(.vertical, 1)
                             .background(palette.accent.opacity(0.14))
                             .foregroundColor(palette.accent)
+                            .cornerRadius(4)
+                    }
+                    if networkState.state.isConstrained {
+                        Text("Low Data")
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.16))
+                            .foregroundColor(.orange)
+                            .cornerRadius(4)
+                    }
+                    if networkState.state.isExpensive {
+                        Text("Hotspot")
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.16))
+                            .foregroundColor(.orange)
                             .cornerRadius(4)
                     }
                     Spacer()
@@ -1091,7 +1156,7 @@ struct AppsProcessesView: View {
                 .menuStyle(.borderlessButton)
                 .frame(width: 24)
             }
-            .frame(width: 170, alignment: .trailing)
+            .frame(width: 196, alignment: .trailing)
         }
 
         if indented {
@@ -1550,6 +1615,13 @@ struct SafeRestartCard: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    if !checkedApps.isEmpty {
+                        Button("Clear Checks") {
+                            checkedApps.removeAll()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
 
                 if !openUserApps.isEmpty {

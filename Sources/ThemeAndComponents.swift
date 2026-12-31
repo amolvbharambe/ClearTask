@@ -616,6 +616,7 @@ struct LiveLineChart: View {
     let lowPower: Bool
     let palette: ThemePalette
     var height: CGFloat = 150
+    var emptyHint: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var effectiveMax: Double {
@@ -634,7 +635,7 @@ struct LiveLineChart: View {
                 HStack(spacing: 8) {
                     Image(systemName: "waveform.path.ecg")
                         .foregroundColor(palette.secondaryText)
-                    Text("Calibrating — collecting at least 2 live readings before drawing this chart...")
+                    Text(emptyHint ?? "Calibrating — collecting at least 2 live readings before drawing this chart...")
                         .font(.caption)
                         .foregroundColor(palette.secondaryText)
                     Spacer()
@@ -726,7 +727,8 @@ struct LiveLineChart: View {
                     }
                 }
                 Spacer()
-                Text("Last \(series.first?.values.count ?? 0) samples")
+                let sampleCount = series.first?.values.count ?? 0
+                Text("Last \(sampleCount) \(sampleCount == 1 ? "sample" : "samples")")
                     .font(.caption2)
                     .foregroundColor(palette.secondaryText)
             }

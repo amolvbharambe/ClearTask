@@ -73,8 +73,10 @@ enum ExternalDriveMonitor {
             let isRemovable = vals.volumeIsRemovable ?? false
             let total = UInt64(max(0, vals.volumeTotalCapacity ?? 0))
             guard total > 0 else { continue }
-            let freeRaw = vals.volumeAvailableCapacityForImportantUsage ?? Int64(vals.volumeAvailableCapacity ?? 0)
-            let free = UInt64(max(0, freeRaw))
+            let free = TelemetryMath.pickVolumeFreeBytes(
+                importantUsage: vals.volumeAvailableCapacityForImportantUsage,
+                basicAvailable: vals.volumeAvailableCapacity.map { Int64($0) }
+            )
             let fallbackName = path == "/" ? "Macintosh HD" : url.lastPathComponent
             let name = vals.volumeName ?? fallbackName
 
@@ -97,11 +99,5 @@ enum ExternalDriveMonitor {
             if a.isInternal != b.isInternal { return a.isInternal && !b.isInternal }
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
-    }
-
-    /// Lists mounted external/removable volumes (USB drives, SD cards, external SSDs, mounted DMGs).
-    /// Read-only — never auto-ejects or writes to any volume.
-    static func scanMountedExternalDrives() -> [ExternalDriveInfo] {
-        scanAllMountedVolumes().filter { !$0.isInternal || $0.isRemovable }
     }
 }

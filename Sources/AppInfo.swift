@@ -4,14 +4,14 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.7.0"
-    static let buildNumber = 17
+    static let version = "2.11.1"
+    static let buildNumber = 24
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
     static let authorName = "amolvbharambe"
     static let copyrightLine = "© 2026 \(authorName)"
-    static let releaseDate = "2026-12-30"
+    static let releaseDate = "2026-12-31"
     static let minimumMacOS = "macOS 13.0 (Ventura) or newer"
 
     static var architectureName: String {
@@ -62,20 +62,92 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.7.0 (Live Power Watts, Separate Disk & Networks, Multi-Disk & Multi-Network): Added real measured live wattage (System Load W, Adapter Input/Rating W, Battery Flow ±W, Voltage V, Current mA) from AppleSmartBattery & PowerTelemetryData — zero sudo, TimeRemaining=65535 guarded.",
-        "Split the combined Disk & Internet Overview card into two independent customizable cards: Disk & Drives and Internet & Networks (existing saved 'diskNet' layouts migrate automatically).",
-        "Added Multi-Disk display (internal SSD(s) + external/USB/SD/mounted DMGs, deduplicating APFS system mounts) inside Overview, Live Charts, and Diagnostics → Storage.",
-        "Added Multi-Network per-interface breakdown (Wi-Fi, Ethernet, Hotspot, plus separate VPN utun* tunnels excluded from physical totals to prevent double-counting) inside Overview and Live Charts, plus a Live Power (W) chart.",
-        "Expanded zero-dependency regression tests from 124 to 137 assertions."
+        "Release 2.11.1 (SMC Key Caching & CI Secondary Runner Polish): SMCPowerReader.loadKeyMeta now caches any non-4-byte or non-'flt ' PSTR/PDTR key as unsupported immediately so ClearTask never re-polls incompatible SMC keys every second.",
+        "Added a manual workflow_dispatch runner selector to .github/workflows/build.yml (macos-15 default, plus macos-14, macos-latest, and macos-15-intel) and raised job timeout to 15m so builds can run cleanly if macos-15 capacity is congested.",
+        "Preserves all v2.11.0 live 1s AppleSMC PSTR/PDTR telemetry, 3-way Live SMC | Chip | Standard switcher, and all 180 regression tests."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.11.1",
+            build: 24,
+            date: "2026-12-31",
+            headline: "Non-Float SMC Key Caching & Secondary GitHub Actions Runner Option",
+            changes: recentChanges
+        ),
+        ChangelogRelease(
+            version: "2.11.0",
+            build: 23,
+            date: "2026-12-31",
+            headline: "Real 1-Second Live Whole-Mac Power (AppleSMC PSTR/PDTR) & 3-Mode Switcher",
+            changes: [
+                "Added zero-sudo SMCPowerReader reading AppleSMC PSTR (total whole-Mac system power) and PDTR (DC-in power) directly every 1 second (verified on Mac16,7 / macOS 27.3.0).",
+                "Added 3-way Live Power Source switcher (Live SMC | Chip | Standard) with M4+ fallback to live PSTR while showing live GPU (nJ) watts separately (180/180 tests)."
+            ]
+        ),
+        ChangelogRelease(
+            version: "2.10.1",
+            build: 22,
+            date: "2026-12-31",
+            headline: "Honest M4+ Live GPU + System Load Fallback & 24h Chart Bucket Hint",
+            changes: [
+                "Detected zero-restricted mJ CPU/ANE/DRAM IOReport channels on M4 / macOS 27+ to headline real whole-Mac System Load instead of GPU-only watts, while displaying live GPU (nJ) separately.",
+                "Added 24-hour/multi-minute chart bucket explanation ('click 2 min to see live lines now') and fixed singular 'Last 1 sample' grammar (168/168 tests)."
+            ]
+        ),
+        ChangelogRelease(
+            version: "2.10.0",
+            build: 21,
+            date: "2026-12-31",
+            headline: "Live 1–2s Chip Power (CPU/GPU/ANE via Dynamic IOReport) + Standard SMC Toggle",
+            changes: [
+                "Added dynamic zero-sudo libIOReport Energy Model reader (IOReportPowerReader.swift) and Live Chip vs. Standard switcher across Settings, Live Charts, and Diagnostics → Battery.",
+                "Updated Overview, Menu Bar, exports, Privacy & Trust, Help (?), and End-User Guide (162/162 tests)."
+            ]
+        ),
+        ChangelogRelease(
+            version: "2.9.0",
+            build: 20,
+            date: "2026-12-30",
+            headline: "Non-APFS Free Space Fix, Live AC Sync, Auto-Refresh Permissions & Audit Cleanup",
+            changes: [
+                "Added TelemetryMath.pickVolumeFreeBytes fallback for non-APFS drives (FAT32/exFAT/DMG) returning 0 for important-usage capacity.",
+                "Synced AC/charging plug state directly from 0.8s AppleSmartBattery read, auto-refreshed AlertManager permissions on return from System Settings, fixed StorageAnalyzer off-by-one cap & UserGuideView save-error red text, and added proc_listallpids bounds guard.",
+                "Removed unused helpers and captured diskutil progress cleanly in build.sh (149/149 tests)."
+            ]
+        ),
+        ChangelogRelease(
+            version: "2.8.1",
+            build: 19,
+            date: "2026-12-30",
+            headline: "Live Power 0.8s Polling, SMC UpdateTime Freshness & Light-Mode Chart Contrast",
+            changes: [
+                "Lowered AppleSmartBattery cache TTL from 4s/2s to 0.8s so 1s refresh catches every macOS power update immediately.",
+                "Added real SMC UpdateTime freshness labels across Overview, Menu Bar, Live Charts, and Diagnostics → Battery (orange chart line).",
+                "Refresh Battery Info now triggers an immediate SystemMonitor refresh (145/145 tests)."
+            ]
+        ),
+        ChangelogRelease(
+            version: "2.8.0",
+            build: 18,
+            date: "2026-12-30",
+            headline: "Menu Bar Live Power (W), Enriched Reports, Advisor Smart Warnings & Audit Fixes",
+            changes: [
+                "Added Menu Bar Live Power (W) strip (with contrast & ? help), Low Data / Hotspot pills, Advisor battery/external-drive warnings, and Clear Checks.",
+                "Enriched HTML/TXT/JSON diagnostic exports with Live Power (W), Mounted Disks, and Network Interfaces (privacy-redacted & XSS-escaped).",
+                "Fixed buildAdvisorFindings paste bug, removed dead computeHealthVerdict(), migrated build.sh to diskutil image create from (with hdiutil fallback), and fixed report error color / Apps column alignment (141/141 tests)."
+            ]
+        ),
         ChangelogRelease(
             version: "2.7.0",
             build: 17,
             date: "2026-12-30",
             headline: "Live Power (W), Separate Disk & Network Cards, Multi-Disk & Multi-Network",
-            changes: recentChanges
+            changes: [
+                "Added measured live wattage from AppleSmartBattery & PowerTelemetryData (zero sudo, TimeRemaining=65535 guarded).",
+                "Split Disk & Drives and Internet & Networks into separate customizable cards (auto-migrates legacy diskNet layouts).",
+                "Added multi-disk display and per-interface network breakdown excluding VPN tunnels from physical totals (137/137 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.6.1",

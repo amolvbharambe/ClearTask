@@ -489,6 +489,25 @@ struct SettingsView: View {
                             Spacer()
                         }
 
+                        HStack(spacing: 12) {
+                            Text("Live Power Source:")
+                                .font(.callout)
+                                .foregroundColor(palette.primaryText)
+                            Picker("", selection: $settings.livePowerSourceMode) {
+                                ForEach(LivePowerSourceMode.allCases) { mode in
+                                    Text(mode.rawValue).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 300)
+                            .onChange(of: settings.livePowerSourceMode) { _ in
+                                monitor.resetChipPowerBaseline()
+                                monitor.refreshNow(forceFreshSensors: true)
+                            }
+                            HelpButton(topicID: "setting.live_power_mode", size: 13)
+                            Spacer()
+                        }
+
                         Divider().opacity(0.5)
 
                         HStack(spacing: 10) {
@@ -959,7 +978,7 @@ struct AboutView: View {
                                 .foregroundColor(palette.secondaryText)
                             Text("Live Version: \(AppInfo.versionDisplay) • \(AppInfo.architectureName)")
                                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .foregroundColor(.accentColor)
+                                .foregroundColor(palette.accent)
                         }
 
                         Spacer()
@@ -1032,7 +1051,7 @@ struct AboutView: View {
                             .font(.callout).foregroundColor(palette.secondaryText)
                         Text("• Standard non-admin apps cannot force-quit root/other-user processes or touch System Integrity Protection (SIP) core services.")
                             .font(.callout).foregroundColor(palette.secondaryText)
-                        Text("• Apple Silicon restricts exact per-app GPU percentages for standard apps; ClearTask shows real CPU, Memory Pressure, Swap, Disk, and Energy estimates honestly.")
+                        Text("• Apple Silicon restricts exact per-app GPU percentages for standard apps; ClearTask shows real CPU, Memory Pressure, Swap, Disk, measured live Power (W) where exposed, and per-app Energy estimates honestly.")
                             .font(.callout).foregroundColor(palette.secondaryText)
                         Text("• Because version-stamped ClearTask builds include version + build in the .app filename, macOS may ask to re-enable Notification permission once after upgrading to a newer renamed .app.")
                             .font(.callout).foregroundColor(palette.secondaryText)

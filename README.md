@@ -13,7 +13,14 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.7.0 Build 17`)
+## Key Features (`v2.11.1 Build 24`)
+- **SMC Key Caching & CI Runner Choice (`v2.11.1`):** Caches non-4-byte / non-`"flt "` `AppleSMC` keys as unsupported on first probe (zero wasted polling) and adds a manual GitHub Actions runner selector (`macos-15` / `macos-14` / `macos-latest` / `macos-15-intel`).
+- **Real 1-Second Live Whole-Mac Power (`v2.11.0`):** Zero-`sudo` `AppleSMC` reader (`SMCPowerReader.swift`) displays real `PSTR` (whole-Mac watts) and `PDTR` (DC-in watts) every 1 second — verified on `Mac16,7` / `macOS 27.3.0` — with a 3-way **`Live SMC | Chip | Standard`** switcher across **Settings**, **Live Charts**, and **Diagnostics → Battery** (falls back to live `PSTR` in `Chip` mode when M4+ restricts CPU/ANE/DRAM `mJ` counters).
+- **Honest M4+ Live GPU + System Load Fallback (`v2.10.1`):** Detects zero-restricted `mJ` CPU/ANE/DRAM `IOReport` channels on M4 / newer macOS, automatically headlines real whole-Mac `AppleSmartBattery` **System Load** while keeping live `1–2s` **GPU (`nJ`)** watts visible separately, and explains multi-minute chart bucketing clearly.
+- **Live 1–2s Chip Power Mode (`v2.10.0`):** Optional dynamic zero-`sudo` `IOReport` reader displaying Apple Silicon **CPU / GPU / ANE** (+ optional **DRAM**) watts every 1–2s right alongside whole-Mac `AppleSmartBattery` System Load — with a **Live Chip vs. Standard** switcher in **Settings**, **Live Charts**, and **Diagnostics → Battery** (automatic fallback if unavailable).
+- **Reliability & Deep Audit Polish (`v2.9.0`):** Adds non-APFS (`FAT32`/`exFAT`/`DMG`) free-space fallback, instant `0.8s` AC/charging plug state sync, automatic notification-permission refresh on app return, exact `25,000`-item storage cap check, defensive `proc_listallpids` bounds guard, and red save-error feedback in **User Guide**.
+- **Live Power Freshness (`v2.8.1`):** Polls `AppleSmartBattery` every `0.8s` (no extra `4s` AC cache lag in Eco mode) and displays exact macOS SMC `UpdateTime` freshness (`SMC Xs ago (~60s)`) across Overview, Menu Bar, Live Charts, and **Diagnostics → Battery** with higher-contrast orange chart lines.
+- **Menu Bar Live Power (`W`), Smart Badges & Enriched Exports:** Shows live wattage right inside the Menu Bar popover, `Low Data` / `Hotspot` badges on **Overview → Internet & Networks**, `High Battery Power Draw` & `Low External Drive` warnings in Advisor, **Clear Checks** in Safe Restart Checklist, and includes Live Power / Mounted Disks / Networks in `HTML`, `TXT`, and `JSON` report exports.
 - **Live Power Consumption (`W`):** Displays real measured **System Load (`W`)**, **Adapter Input / Rated (`W`)**, **Battery Flow (`±W`)**, **Voltage (`V`)**, and **Current (`mA`)** from `AppleSmartBattery` / `PowerTelemetryData` (zero `sudo`, guards `TimeRemaining=65535`), with an optional **Live Power (`W`)** chart while keeping per-app Power Drain honestly labeled `(Estimate)`.
 - **Separate `Disk & Drives` and `Internet & Networks` Cards:** Splits the combined card into two independent customizable Overview cards (`5` total; existing saved `diskNet` layouts migrate automatically).
 - **Multiple Disks & Multiple Networks:** Lists internal + external/removable disks (deduplicating APFS system mounts) inside **Overview**, **Live Charts**, and **Diagnostics → Storage**; shows per-interface live Download/Upload speeds (`Wi-Fi`, `Ethernet`, `Hotspot`, plus separate VPN `utun*` tunnels excluded from physical totals to avoid double-counting) inside **Overview** and **Live Charts**.
@@ -75,7 +82,7 @@ See [docs/SCREENSHOTS_GUIDE.md](docs/SCREENSHOTS_GUIDE.md) to add privacy-review
 
 ## Build & Run Tests Locally
 ```bash
-# 1. Run all 137 zero-dependency regression tests
+# 1. Run all 180 zero-dependency regression tests
 bash Tests/run_tests.sh
 
 # 2. Build separate Apple Silicon (arm64) and Intel (x86_64) .app + .dmg + SHA256SUMS + release manifest
@@ -83,7 +90,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.7.0_Build17_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.11.1_Build24_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation
