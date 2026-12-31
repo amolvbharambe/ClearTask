@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.11.2"
-    static let buildNumber = 25
+    static let version = "2.11.3"
+    static let buildNumber = 26
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,17 +62,27 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.11.2 (End-User Guide Export Filename Alignment): Updated the default Save Markdown filename in User Guide from ClearTask_User_Guide_vX.Y.Z_BuildN.md to ClearTask_End_User_Guide_vX.Y.Z_BuildN.md so exported guides match the release naming standard automatically.",
-        "Preserves all v2.11.1 live 1s AppleSMC PSTR/PDTR telemetry, non-float SMC key caching, 3-way Live SMC | Chip | Standard switcher, secondary CI runner picker, and all 180 regression tests."
+        "Release 2.11.3 (macOS 15 CI DMG Packaging Fix): Fixed GitHub Actions macos-15 failure in build.sh ('Unknown option --volumeName' on macOS 15's diskutil image create from).",
+        "build.sh now checks whether 'diskutil help image create from' actually supports --volumeName before passing it, falling back cleanly to hdiutil create -volname on macOS 13–15 while preserving diskutil on macOS 26/27+ (and no-flag diskutil if hdiutil is ever removed).",
+        "Preserves all v2.11.2 live 1s AppleSMC PSTR/PDTR telemetry, non-float SMC key caching, 3-way Live SMC | Chip | Standard switcher, standardized End-User Guide export filename, and all 180 regression tests."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.11.3",
+            build: 26,
+            date: "2026-12-31",
+            headline: "macOS 15 CI DMG Packaging Fix (diskutil --volumeName Detection)",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.11.2",
             build: 25,
             date: "2026-12-31",
             headline: "Standardized End-User Guide Export Filename",
-            changes: recentChanges
+            changes: [
+                "Updated default Save Markdown filename in User Guide to ClearTask_End_User_Guide_vX.Y.Z_BuildN.md (180/180 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.11.1",

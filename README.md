@@ -13,7 +13,8 @@ ClearTask is a **100% offline, native macOS Task Manager** built with pure Swift
 
 ---
 
-## Key Features (`v2.11.2 Build 25`)
+## Key Features (`v2.11.3 Build 26`)
+- **macOS 15 CI Compatibility (`v2.11.3`):** Detects whether `diskutil image create from` supports `--volumeName` before using it, falling back cleanly to `hdiutil create -volname` on macOS 13–15.
 - **Guide Export Naming (`v2.11.2`):** Defaults **Save Guide (.md)** to `ClearTask_End_User_Guide_vX.Y.Z_BuildN.md` (matches release asset naming automatically) and adds tracked root `USER_GUIDE.md`.
 - **SMC Key Caching & CI Runner Choice (`v2.11.1`):** Caches non-4-byte / non-`"flt "` `AppleSMC` keys as unsupported on first probe (zero wasted polling) and adds a manual GitHub Actions runner selector (`macos-15` / `macos-14` / `macos-latest` / `macos-15-intel`).
 - **Real 1-Second Live Whole-Mac Power (`v2.11.0`):** Zero-`sudo` `AppleSMC` reader (`SMCPowerReader.swift`) displays real `PSTR` (whole-Mac watts) and `PDTR` (DC-in watts) every 1 second — verified on `Mac16,7` / `macOS 27.3.0` — with a 3-way **`Live SMC | Chip | Standard`** switcher across **Settings**, **Live Charts**, and **Diagnostics → Battery** (falls back to live `PSTR` in `Chip` mode when M4+ restricts CPU/ANE/DRAM `mJ` counters).
@@ -91,7 +92,7 @@ bash build.sh
 # (Optional: set CLEARTASK_DIST_DIR="/path/to/output" to store binaries outside the repo)
 
 # 3. Launch (example: Apple Silicon)
-open "dist/ClearTask_v2.11.2_Build25_macOS_AppleSilicon.app"
+open "dist/ClearTask_v2.11.3_Build26_macOS_AppleSilicon.app"
 ```
 
 ## Verify Offline Operation

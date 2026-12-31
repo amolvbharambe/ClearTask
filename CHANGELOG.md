@@ -1,5 +1,9 @@
 # Changelog
 
+## `v2.11.3 (Build 26)` — 2026-12-31
+- **macOS 15 CI DMG Packaging Fix (`build.sh`):** Fixed GitHub Actions `macos-15` failure (`Unknown option '--volumeName'` on macOS 15's `diskutil image create from`, Run `#52910290026`). `build.sh` now checks whether `diskutil help image create from` lists `--volumeName`, falling back cleanly to `hdiutil create -volname` on macOS 13–15 while keeping `diskutil` on macOS 26/27+ (with no-flag `diskutil` fallback if `hdiutil` is ever removed).
+- Preserves all **180** regression assertions and `v2.11.2` functionality.
+
 ## `v2.11.2 (Build 25)` — 2026-12-31
 - **End-User Guide Export Filename Alignment (`UserGuideView.swift`):** Updated the default **Save Markdown** dialog filename from `ClearTask_User_Guide_vX.Y.Z_BuildN.md` to `ClearTask_End_User_Guide_vX.Y.Z_BuildN.md` so exported guides match the release naming standard automatically.
 - Preserves all **180** regression assertions and `v2.11.1` functionality.

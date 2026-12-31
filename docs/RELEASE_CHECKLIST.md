@@ -2,9 +2,15 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Release:** `v2.11.2 (Build 25)` *(code edited only — NOT built, tested, audited, or published yet)* · **Previous Live Check:** `v2.11.1 (Build 24)` (live on GitHub `2026-12-31`, `Mac16,7` UI spot-checked) · **Updated:** `2026-12-31`
+**Active Release:** `v2.11.3 (Build 26)` *(code edited only — NOT built, tested, audited, or published yet; fixes Run `#52910290026` `macos-15` `diskutil --volumeName` failure)* · **Previous Drafts:** `v2.11.1 (Build 24)` & `v2.11.2 (Build 25)` (both Draft on GitHub — delete after `v2.11.3` goes live) · **Updated:** `2026-12-31`
 
-## Build, Audit & Automated Checks (`v2.11.2 Build 25`)
+## Build, Audit & Automated Checks (`v2.11.3 Build 26`)
+- [ ] `releaseguard audit` reports `0 FAIL` (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`180 passed, 0 failed`** expected)
+- [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` builds both `.dmg`s cleanly on local macOS 27+
+- [ ] Commit, push `v2.11.3` Draft Release + upload assets (incl. `ClearTask_End_User_Guide_v2.11.3_Build26.md`), confirm **GitHub Actions `macos-15` turns green**, publish `v2.11.3`, and delete superseded `v2.11.1` / `v2.11.2` drafts
+
+## Prior Release (`v2.11.2 Build 25`)
 - [ ] `releaseguard audit` reports `0 FAIL` (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
 - [ ] `bash Tests/run_tests.sh` exits `0` (**`180 passed, 0 failed`** expected)
 - [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly

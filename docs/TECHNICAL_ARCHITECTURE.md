@@ -1,4 +1,4 @@
-# Technical Architecture (`v2.11.2 Build 25`)
+# Technical Architecture (`v2.11.3 Build 26`)
 
 ClearTask is a **100% offline, zero-dependency native macOS application** written in **Swift 5**, **SwiftUI**, and **AppKit**, compiled directly with Apple's built-in `swiftc` compiler (no Xcode project required).
 
@@ -33,7 +33,7 @@ ClearTask is a **100% offline, zero-dependency native macOS application** writte
 - Views & shell: `ThemeAndComponents.swift`, `MainViews.swift`, `SecondaryViews.swift`, `DiagnosticsAndPrivacyViews.swift`, `InfoAndSettingsViews.swift`, `UserGuideView.swift` (version-matched End-User Guide + Markdown export), `MenuBarController.swift` (lazy `NSPopover` mounting + `lastButtonKey` cache + `Auto-Slow (5s)` popover badge), and `ClearTaskApp.swift` (native `Settings…` `Cmd+,`, `Navigate` `Cmd+1..6`, and `Help` menu).
 
 ## Build & Distribution Pipeline
-- `build.sh` reads version/build from `Sources/AppInfo.swift`, generates `AppIcon.icns` via AppKit + `iconutil`, compiles separate `arm64-apple-macos13.0` and `x86_64-apple-macos13.0` slices (linking `AppKit`, `SwiftUI`, `Combine`, `IOKit`, `Network`, `ServiceManagement`, and `UserNotifications`), ad-hoc signs, verifies with `lipo -archs`, packages `.dmg`s via `diskutil image create from --format UDZO` (with `hdiutil create` fallback for macOS 13–15), writes `SHA256SUMS_v*.txt`, and generates `release_manifest_v*.json`.
+- `build.sh` reads version/build from `Sources/AppInfo.swift`, generates `AppIcon.icns` via AppKit + `iconutil`, compiles separate `arm64-apple-macos13.0` and `x86_64-apple-macos13.0` slices (linking `AppKit`, `SwiftUI`, `Combine`, `IOKit`, `Network`, `ServiceManagement`, and `UserNotifications`), ad-hoc signs, verifies with `lipo -archs`, packages `.dmg`s via `diskutil image create from --format UDZO --volumeName` (only when supported; falls back cleanly to `hdiutil create -volname` on macOS 13–15), writes `SHA256SUMS_v*.txt`, and generates `release_manifest_v*.json`.
 - `.github/workflows/build.yml` runs `Tests/run_tests.sh`, builds both architectures on `macos-15` by default (with a manual `workflow_dispatch` runner picker for `macos-14`, `macos-latest`, or `macos-15-intel`, `timeout-minutes: 15`), and uploads `.dmg`, checksum, and manifest artifacts on `main` pushes and PRs.
 
 ## Recovery & Settings Behavior

@@ -249,11 +249,21 @@ build_arch() {
             cp -R "$app_dir" "$dmg_stage/"
         fi
         ln -s /Applications "$dmg_stage/Applications"
-        if command -v diskutil >/dev/null 2>&1 && diskutil help image create from >/dev/null 2>&1; then
+        local vol_name="${APP_NAME} v${VERSION} (${arch_tag})"
+        local diskutil_help=""
+        local has_diskutil_from=0
+        if command -v diskutil >/dev/null 2>&1; then
+            if diskutil_help="$(diskutil help image create from 2>&1)"; then
+                has_diskutil_from=1
+            else
+                diskutil_help=""
+            fi
+        fi
+        if [[ "$diskutil_help" == *"--volumeName"* ]]; then
             local dmg_log="$BUILD_TMP/diskutil_${arch_tag}.log"
             if ! diskutil image create from \
                 --format UDZO \
-                --volumeName "${APP_NAME} v${VERSION} (${arch_tag})" \
+                --volumeName "$vol_name" \
                 "$dmg_stage" \
                 "$dmg_out" >"$dmg_log" 2>&1; then
                 echo "Error: diskutil image create from failed:" >&2
@@ -262,11 +272,21 @@ build_arch() {
             fi
         elif command -v hdiutil >/dev/null 2>&1; then
             hdiutil create \
-                -volname "${APP_NAME} v${VERSION} (${arch_tag})" \
+                -volname "$vol_name" \
                 -srcfolder "$dmg_stage" \
                 -ov \
                 -format UDZO \
                 "$dmg_out" </dev/null >/dev/null
+        elif [[ "$has_diskutil_from" -eq 1 ]]; then
+            local dmg_log="$BUILD_TMP/diskutil_${arch_tag}.log"
+            if ! diskutil image create from \
+                --format UDZO \
+                "$dmg_stage" \
+                "$dmg_out" >"$dmg_log" 2>&1; then
+                echo "Error: diskutil image create from failed:" >&2
+                cat "$dmg_log" >&2
+                exit 1
+            fi
         else
             echo "Error: Neither 'diskutil image create from' nor 'hdiutil' is available to create DMGs." >&2
             exit 1
