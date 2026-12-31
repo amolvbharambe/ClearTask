@@ -106,6 +106,7 @@ lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1) || echo "0 open network socke
 - No admin/sudo prompts, cloud accounts, analytics, or telemetry
 
 ## Documentation & Policies
+- [USER_GUIDE.md](USER_GUIDE.md)
 - [CHANGELOG.md](CHANGELOG.md)
 - [docs/TECHNICAL_ARCHITECTURE.md](docs/TECHNICAL_ARCHITECTURE.md)
 - [docs/PRIVACY_VERIFICATION.md](docs/PRIVACY_VERIFICATION.md)

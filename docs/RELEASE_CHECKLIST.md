@@ -2,7 +2,7 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Release:** `v2.11.1 (Build 24)` *(audited, built & pruned by user on `2026-12-31`; ready for End-User Guide export, commit & dry-run `releaseguard publish`)* · **Previous Live Check:** `v2.10.0 (Build 21)` (built on `Mac16,7`; screenshots exposed M4+ `0 mJ` CPU/ANE/DRAM restriction + `24h` bucket UX) · **Updated:** `2026-12-31`
+**Active Release:** `v2.11.1 (Build 24)` *(audited, built, spot-checked & **published live** on GitHub on `2026-12-31`)* · **Previous Live Check:** `v2.10.0 (Build 21)` (built on `Mac16,7`; screenshots exposed M4+ `0 mJ` CPU/ANE/DRAM restriction + `24h` bucket UX) · **Updated:** `2026-12-31`
 
 ## Build, Audit & Automated Checks (`v2.11.1 Build 24`)
 - [x] `releaseguard audit` completed by user (no errors reported; raw `0 FAIL, 5 WARN` line not pasted in chat yet)
@@ -11,7 +11,9 @@ Complete this checklist for each major ClearTask release before labeling it full
 - [x] Pruned older local builds (`v2.8.*`, `v2.9.*`, `v2.10.*`) via timestamped Trash (completed by user)
 - [x] Exported version-stamped End-User Guide (`ClearTask_End_User_Guide_v2.11.1_Build24.md`, + optional PDF) into `_local_builds/ClearTask/` (confirmed by user)
 - [x] Committed Public changes & reviewed dry-run `~/.gemini/bin/releaseguard publish "/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/ClearTask" "v2.11.1"` + live `Mac16,7` UI spot-check confirmed by user (`2026-12-31`)
-- [ ] Run `--draft --execute`, upload `.dmg`s + `SHA256SUMS` + `release_manifest` + `ClearTask_End_User_Guide_v2.11.1_Build24.*`, publish draft on GitHub, and test `.github/workflows/build.yml` **Run workflow** dropdown (`macos-14` / `macos-latest` / `macos-15-intel`)
+- [x] Pushed `v2.11.1` Draft Release, uploaded all assets, and published **`v2.11.1`** live on GitHub (confirmed by user `2026-12-31`)
+- [x] Added tracked root `USER_GUIDE.md` (linked in `README.md`) for future Low-Token Public Releases
+- [ ] Optional: test `.github/workflows/build.yml` **Run workflow** dropdown (`macos-14` / `macos-latest` / `macos-15-intel`)
 
 ## Prior Release (`v2.11.0 Build 23`)
 - [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
