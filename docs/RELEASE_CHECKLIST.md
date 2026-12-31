@@ -9,8 +9,9 @@ Complete this checklist for each major ClearTask release before labeling it full
 - [x] `bash Tests/run_tests.sh` completed by user (`180` assertions expected; raw line count not pasted in chat yet)
 - [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` completed by user (`arm64` + `x86_64` `.app` + `.dmg` bundles)
 - [x] Pruned older local builds (`v2.8.*`, `v2.9.*`, `v2.10.*`) via timestamped Trash (completed by user)
-- [ ] Export version-stamped End-User Guide (`ClearTask_End_User_Guide_v2.11.1_Build24.md` / `.pdf`) to attach as a public release asset (`USER_GUIDE.md` is not tracked in repo root)
-- [ ] Commit Public changes, run dry-run `~/.gemini/bin/releaseguard publish "/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/ClearTask" "v2.11.1"`, and after user confirmation publish + test `.github/workflows/build.yml` **Run workflow** dropdown (`macos-14` / `macos-latest` / `macos-15-intel`)
+- [x] Exported version-stamped End-User Guide (`ClearTask_End_User_Guide_v2.11.1_Build24.md`, + optional PDF) into `_local_builds/ClearTask/` (confirmed by user)
+- [x] Committed Public changes & reviewed dry-run `~/.gemini/bin/releaseguard publish "/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/ClearTask" "v2.11.1"` + live `Mac16,7` UI spot-check confirmed by user (`2026-12-31`)
+- [ ] Run `--draft --execute`, upload `.dmg`s + `SHA256SUMS` + `release_manifest` + `ClearTask_End_User_Guide_v2.11.1_Build24.*`, publish draft on GitHub, and test `.github/workflows/build.yml` **Run workflow** dropdown (`macos-14` / `macos-latest` / `macos-15-intel`)
 
 ## Prior Release (`v2.11.0 Build 23`)
 - [ ] `releaseguard audit` reports `0 FAIL` on public source tree (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
