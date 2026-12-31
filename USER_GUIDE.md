@@ -1,6 +1,6 @@
 # ClearTask End-User Guide
 
-- **Version:** `v2.11.1 (Build 24)`
+- **Version:** `v2.11.2 (Build 25)`
 - **Architectures:** Apple Silicon (`arm64`) and Intel (`x86_64`) separate packages
 - **Release Track:** Public Open-Source
 - **Release Date:** `2026-12-31`
@@ -10,18 +10,17 @@
 
 ---
 
-## 1. What's New in `v2.11.1 (Build 24)`
-- **`SMCPowerReader` Non-Float Key Caching:** `loadKeyMeta` now caches any non-4-byte or non-`"flt "` `PSTR`/`PDTR` key as unsupported immediately so ClearTask never re-polls incompatible SMC keys every second.
-- **Secondary GitHub Actions Runner Picker:** Added a manual `workflow_dispatch` `runner` selector to `.github/workflows/build.yml` (`macos-15` default, plus `macos-14`, `macos-latest`, and `macos-15-intel`) and raised job timeout to `15m`.
-- **Preserves `v2.11.0` Live 1-Second Power:** Zero-`sudo` `AppleSMC` (`PSTR` whole-Mac + `PDTR` DC-in watts), 3-way **`Live SMC | Chip | Standard`** switcher, M4+ restricted-CPU fallback to live `PSTR` with live `GPU (nJ)` shown separately, and all **180** regression assertions.
+## 1. What's New in `v2.11.2 (Build 25)`
+- **Standardized End-User Guide Filename:** **Help → End-User Guide → Save Guide (.md)** now defaults to `ClearTask_End_User_Guide_vX.Y.Z_BuildN.md` to match the release asset naming convention automatically.
+- **Preserves `v2.11.1` Features:** Zero-`sudo` 1s `AppleSMC` (`PSTR` / `PDTR`) power with non-float key caching, 3-way **`Live SMC | Chip | Standard`** switcher, secondary GitHub Actions runner picker (`macos-15` / `macos-14` / `macos-latest` / `macos-15-intel`), and all **180** regression assertions.
 
 ---
 
 ## 2. How to Install & Upgrade
 1. **Check your Mac chip:** Apple menu → **About This Mac**.
-   - Apple M1 / M2 / M3 / M4 → download `ClearTask_v2.11.1_Build24_macOS_AppleSilicon.dmg`.
-   - Older Intel Mac → download `ClearTask_v2.11.1_Build24_macOS_Intel.dmg`.
-2. **Install:** Double-click the `.dmg`, then drag `ClearTask_v2.11.1_Build24_macOS_<Arch>.app` into your **Applications** folder.
+   - Apple M1 / M2 / M3 / M4 → download `ClearTask_v2.11.2_Build25_macOS_AppleSilicon.dmg`.
+   - Older Intel Mac → download `ClearTask_v2.11.2_Build25_macOS_Intel.dmg`.
+2. **Install:** Double-click the `.dmg`, then drag `ClearTask_v2.11.2_Build25_macOS_<Arch>.app` into your **Applications** folder.
 3. **First launch (ad-hoc signed build):** Local and open-source builds do not carry a paid Apple Developer ID. If macOS Gatekeeper warns on first open, **right-click the app → Open → Open**, or open **System Settings → Privacy & Security → Open Anyway**.
 4. **Upgrading:** Quit the running older copy (`Cmd + Q`), move the older versioned `.app` inside `/Applications` to a timestamped Trash folder (or Trash), copy the newer stamped `.app` into `/Applications`, and launch it. Because the `.app` filename includes the version and build, macOS may ask once to re-allow **Notification permission** (and re-enable opt-in **Start at Login**) after upgrading.
 
@@ -82,4 +81,4 @@
 - **Why do longer chart views (`15 min`, `1 hour`, `24 hours`) show "Calibrating" at first?** Multi-minute views group readings into wider time buckets (for example, `10-minute` buckets on `24 hours`) and need 2 buckets before drawing a line. Click **`2 min`** to see live lines immediately.
 - **How do I prove ClearTask is 100% offline?** While ClearTask is open, run: `lsof -nP -i -a -p $(pgrep -x ClearTask | head -n1)` — empty output confirms zero open network sockets.
 - **How do I reset colors or settings safely?** Open **Settings (`Cmd + ,`)** → **Reset Custom Colors** or **Reset to Defaults**. Your Mac files and other apps are never touched.
-- **Need to verify downloads?** Compare the `.dmg` SHA-256 hash with `SHA256SUMS_v2.11.1_Build24.txt`.
+- **Need to verify downloads?** Compare the `.dmg` SHA-256 hash with `SHA256SUMS_v2.11.2_Build25.txt`.

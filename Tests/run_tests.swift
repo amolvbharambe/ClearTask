@@ -29,7 +29,7 @@ struct ClearTaskTests {
     }
 
     static func main() {
-        print("Running ClearTask v2.11.1 (Build 24) Full Regression Tests...")
+        print("Running ClearTask v2.11.2 (Build 25) Full Regression Tests...")
 
 // 1. Normal multi-core process delta (1.5 full cores over 2.0 seconds)
 do {

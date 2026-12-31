@@ -2,9 +2,15 @@
 
 Complete this checklist for each major ClearTask release before labeling it fully hardware-validated.
 
-**Active Release:** `v2.11.1 (Build 24)` *(audited, built, spot-checked & **published live** on GitHub on `2026-12-31`)* · **Previous Live Check:** `v2.10.0 (Build 21)` (built on `Mac16,7`; screenshots exposed M4+ `0 mJ` CPU/ANE/DRAM restriction + `24h` bucket UX) · **Updated:** `2026-12-31`
+**Active Release:** `v2.11.2 (Build 25)` *(code edited only — NOT built, tested, audited, or published yet)* · **Previous Live Check:** `v2.11.1 (Build 24)` (live on GitHub `2026-12-31`, `Mac16,7` UI spot-checked) · **Updated:** `2026-12-31`
 
-## Build, Audit & Automated Checks (`v2.11.1 Build 24`)
+## Build, Audit & Automated Checks (`v2.11.2 Build 25`)
+- [ ] `releaseguard audit` reports `0 FAIL` (`PASS: 0 FAIL, 5 WARN` expected for `@2x.png` Retina filenames)
+- [ ] `bash Tests/run_tests.sh` exits `0` (**`180 passed, 0 failed`** expected)
+- [ ] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` compiles separate `arm64` and `x86_64` `.app` + `.dmg` bundles cleanly
+- [ ] Optional: publish `v2.11.2` later when ready (or keep `v2.11.1` live and include this in the next feature release)
+
+## Prior Release (`v2.11.1 Build 24`)
 - [x] `releaseguard audit` completed by user (no errors reported; raw `0 FAIL, 5 WARN` line not pasted in chat yet)
 - [x] `bash Tests/run_tests.sh` completed by user (`180` assertions expected; raw line count not pasted in chat yet)
 - [x] `CLEARTASK_DIST_DIR=/Users/abharamb/.gemini/antigravity/scratch/PublicReleases/_local_builds/ClearTask bash build.sh` completed by user (`arm64` + `x86_64` `.app` + `.dmg` bundles)

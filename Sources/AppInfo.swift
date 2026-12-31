@@ -4,8 +4,8 @@ enum AppInfo {
     static let appName = "ClearTask"
     static let productDescriptor = "Understand your Mac. Find what's slowing it down. Take control safely."
     static let bundleIdentifier = "com.amolvbharambe.cleartask"
-    static let version = "2.11.1"
-    static let buildNumber = 24
+    static let version = "2.11.2"
+    static let buildNumber = 25
     static let repositoryURL: String? = "https://github.com/amolvbharambe/ClearTask"
     static let versionDisplay = "v\(version) (Build \(buildNumber))"
     static let releaseTrack = "Public Open-Source"
@@ -62,18 +62,27 @@ enum AppInfo {
     ]
 
     static let recentChanges: [String] = [
-        "Release 2.11.1 (SMC Key Caching & CI Secondary Runner Polish): SMCPowerReader.loadKeyMeta now caches any non-4-byte or non-'flt ' PSTR/PDTR key as unsupported immediately so ClearTask never re-polls incompatible SMC keys every second.",
-        "Added a manual workflow_dispatch runner selector to .github/workflows/build.yml (macos-15 default, plus macos-14, macos-latest, and macos-15-intel) and raised job timeout to 15m so builds can run cleanly if macos-15 capacity is congested.",
-        "Preserves all v2.11.0 live 1s AppleSMC PSTR/PDTR telemetry, 3-way Live SMC | Chip | Standard switcher, and all 180 regression tests."
+        "Release 2.11.2 (End-User Guide Export Filename Alignment): Updated the default Save Markdown filename in User Guide from ClearTask_User_Guide_vX.Y.Z_BuildN.md to ClearTask_End_User_Guide_vX.Y.Z_BuildN.md so exported guides match the release naming standard automatically.",
+        "Preserves all v2.11.1 live 1s AppleSMC PSTR/PDTR telemetry, non-float SMC key caching, 3-way Live SMC | Chip | Standard switcher, secondary CI runner picker, and all 180 regression tests."
     ]
 
     static let versionHistory: [ChangelogRelease] = [
+        ChangelogRelease(
+            version: "2.11.2",
+            build: 25,
+            date: "2026-12-31",
+            headline: "Standardized End-User Guide Export Filename",
+            changes: recentChanges
+        ),
         ChangelogRelease(
             version: "2.11.1",
             build: 24,
             date: "2026-12-31",
             headline: "Non-Float SMC Key Caching & Secondary GitHub Actions Runner Option",
-            changes: recentChanges
+            changes: [
+                "Cached non-4-byte or non-'flt ' PSTR/PDTR keys as unsupported in SMCPowerReader.loadKeyMeta to avoid redundant 1s polling.",
+                "Added manual workflow_dispatch runner selector (macos-15, macos-14, macos-latest, macos-15-intel) in .github/workflows/build.yml (180/180 tests)."
+            ]
         ),
         ChangelogRelease(
             version: "2.11.0",

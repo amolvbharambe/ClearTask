@@ -1,4 +1,4 @@
-# Technical Architecture (`v2.11.1 Build 24`)
+# Technical Architecture (`v2.11.2 Build 25`)
 
 ClearTask is a **100% offline, zero-dependency native macOS application** written in **Swift 5**, **SwiftUI**, and **AppKit**, compiled directly with Apple's built-in `swiftc` compiler (no Xcode project required).
 

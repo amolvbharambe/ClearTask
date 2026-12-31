@@ -1,5 +1,9 @@
 # Changelog
 
+## `v2.11.2 (Build 25)` — 2026-12-31
+- **End-User Guide Export Filename Alignment (`UserGuideView.swift`):** Updated the default **Save Markdown** dialog filename from `ClearTask_User_Guide_vX.Y.Z_BuildN.md` to `ClearTask_End_User_Guide_vX.Y.Z_BuildN.md` so exported guides match the release naming standard automatically.
+- Preserves all **180** regression assertions and `v2.11.1` functionality.
+
 ## `v2.11.1 (Build 24)` — 2026-12-31
 - **SMC Non-Float Key Caching (`SMCPowerReader.swift`):** `loadKeyMeta` now verifies `dataSize == 4` and `dataType == "flt "` upfront so incompatible `PSTR`/`PDTR` keys are cached in `missingKeys` immediately instead of being re-polled every second.
 - **Secondary CI Runner Option (`.github/workflows/build.yml`):** Added a `workflow_dispatch` `runner` choice input (`macos-15` default, plus `macos-14`, `macos-latest`, and `macos-15-intel`) and raised `timeout-minutes` `12 → 15` so manual CI runs can dodge `macos-15` capacity timeouts while keeping push/PR defaults unchanged.

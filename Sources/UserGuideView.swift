@@ -259,7 +259,7 @@ struct UserGuideView: View {
 
     private func saveMarkdown() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "ClearTask_User_Guide_v\(AppInfo.version)_Build\(AppInfo.buildNumber).md"
+        panel.nameFieldStringValue = "ClearTask_End_User_Guide_v\(AppInfo.version)_Build\(AppInfo.buildNumber).md"
         panel.allowedContentTypes = [.plainText]
         if panel.runModal() == .OK, let url = panel.url {
             do {
